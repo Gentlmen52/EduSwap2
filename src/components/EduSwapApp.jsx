@@ -1,0 +1,845 @@
+"use client";
+
+import { useState, useEffect, useMemo, useCallback } from "react";
+import Link from "next/link";
+
+import {
+  GraduationCap,
+  Sparkles,
+  Search,
+  Award,
+  Star,
+  BookOpen,
+  Lightbulb,
+  Users,
+  Trophy,
+  Compass,
+  CalendarCheck,
+  Send,
+  LogOut,
+  LogIn,
+  Shield,
+  Sun,
+  Moon,
+  PlusCircle,
+  CheckCircle2,
+  X,
+} from "lucide-react";
+import {
+  SUBJECTS,
+  GRADES,
+  AVATAR_COLORS,
+  getInitials,
+  getRankInfo,
+  translateSubject,
+} from "@/lib/constants";
+import { useLanguage } from "@/context/LanguageContext";
+import { useTheme } from "@/context/ThemeContext";
+import AuthModal from "./AuthModal";
+import GoogleOnboardingModal from "./GoogleOnboardingModal";
+import ProfileModal from "./ProfileModal";
+import CreateOfferModal from "./CreateOfferModal";
+import SwapRequestModal from "./SwapRequestModal";
+import CompleteSwapModal from "./CompleteSwapModal";
+import MiniChatModal from "./MiniChatModal";
+import MySwapsView from "./MySwapsView";
+import LeaderboardView from "./LeaderboardView";
+import StatsPanel from "./StatsPanel";
+import { loadInitialData, listUsers, setSessionUserId, clearSession } from "@/lib/clientDb";
+
+export default function EduSwapApp() {
+  const { lang, toggleLang, t } = useLanguage();
+  const { isDark, toggleTheme } = useTheme();
+
+  const [users, setUsers] = useState([]);
+  const [swaps, setSwaps] = useState([]);
+  const [currentUserId, setCurrentUserId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState("feed"); // 'feed' | 'swaps' | 'leaderboard'
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedSubject, setSelectedSubject] = useState("ALL");
+  const [selectedGrade, setSelectedGrade] = useState("ALL");
+
+  // Modals
+  const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [onboardingUser, setOnboardingUser] = useState(null);
+  const [offerModalOpen, setOfferModalOpen] = useState(false);
+  const [requestMentor, setRequestMentor] = useState(null);
+  const [chatState, setChatState] = useState({
+    open: false,
+    swap: null,
+    otherUser: null,
+  });
+  const [completeState, setCompleteState] = useState({
+    open: false,
+    swap: null,
+    mentor: null,
+  });
+
+  // Floating Toast
+  const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((message, type = "emerald") => {
+    const id = Date.now();
+    setToast({ message, type, id });
+    setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, 3400);
+  }, []);
+
+  // Hydration-safe initial load: state starts empty (matching SSR output),
+  // then useEffect reads the localStorage store and flips loading off.
+  useEffect(() => {
+    try {
+      const { users: storedUsers, swaps: storedSwaps, currentUser: sessionUser } =
+        loadInitialData();
+      setUsers(storedUsers);
+      setSwaps(storedSwaps);
+      if (sessionUser) {
+        setCurrentUserId(sessionUser.id);
+        if (sessionUser.needsOnboarding) {
+          setOnboardingUser(sessionUser);
+        }
+      }
+    } catch (err) {
+      console.error("Local data load error:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const currentUser = useMemo(
+    () => users.find((u) => u.id === currentUserId) || null,
+    [users, currentUserId]
+  );
+
+  const requireAuth = useCallback(
+    (callback) => {
+      if (!currentUser) {
+        showToast(t.toasts.authRequired, "amber");
+        setAuthOpen(true);
+        return;
+      }
+      callback();
+    },
+    [currentUser, showToast, t.toasts.authRequired]
+  );
+
+  const handleAuthSuccess = (user, mode) => {
+    // AuthModal already persisted the user + session via clientDb; refresh
+    // the user list from the store so brand-new accounts show up immediately.
+    try {
+      setSessionUserId(user.id);
+      setUsers(listUsers());
+    } catch {
+      setUsers((prev) => {
+        const exists = prev.some((u) => u.id === user.id);
+        return exists ? prev.map((u) => (u.id === user.id ? user : u)) : [...prev, user];
+      });
+    }
+    setCurrentUserId(user.id);
+    if (user.needsOnboarding) {
+      setOnboardingUser(user);
+    }
+    showToast(
+      mode === "register"
+        ? t.toasts.registerSuccess
+        : `${t.toasts.loginSuccess} ${user.firstName}!`
+    );
+  };
+
+  const handleLogout = () => {
+    setCurrentUserId(null);
+    setOnboardingUser(null);
+    setProfileOpen(false);
+    clearSession();
+    if (activeTab === "swaps") setActiveTab("feed");
+    showToast(t.toasts.logoutSuccess, "cyan");
+  };
+
+  const pendingSwapsCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return swaps.filter(
+      (s) =>
+        (s.mentorId === currentUser.id && s.status === "pending") ||
+        ((s.requesterId === currentUser.id || s.mentorId === currentUser.id) &&
+          s.status === "accepted")
+    ).length;
+  }, [swaps, currentUser]);
+
+  // Smart Match computation
+  const mentorsFeed = useMemo(() => {
+    const others = users.filter((u) => u.id !== currentUser?.id);
+
+    const enriched = others.map((u) => {
+      const teachMatches = currentUser
+        ? (u.teachSkills || []).filter((s) =>
+            (currentUser.learnSkills || []).includes(s)
+          )
+        : [];
+      const learnMatches = currentUser
+        ? (u.learnSkills || []).filter((s) =>
+            (currentUser.teachSkills || []).includes(s)
+          )
+        : [];
+      const isSmartMatch = teachMatches.length > 0;
+      const isMutualMatch = teachMatches.length > 0 && learnMatches.length > 0;
+
+      return {
+        ...u,
+        teachMatches,
+        learnMatches,
+        isSmartMatch,
+        isMutualMatch,
+        matchScore:
+          (isMutualMatch ? 1000 : 0) +
+          teachMatches.length * 100 +
+          (u.xp || 0) * 0.01,
+      };
+    });
+
+    const filtered = enriched.filter((u) => {
+      if (selectedSubject !== "ALL") {
+        if (!(u.teachSkills || []).includes(selectedSubject)) return false;
+      }
+      if (selectedGrade !== "ALL") {
+        if (u.grade !== selectedGrade) return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const fullName = `${u.firstName} ${u.lastName}`.toLowerCase();
+        const bio = (u.bio || "").toLowerCase();
+        const skills = [...(u.teachSkills || []), ...(u.learnSkills || [])]
+          .join(" ")
+          .toLowerCase();
+        if (!fullName.includes(q) && !bio.includes(q) && !skills.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    return filtered.sort((a, b) => b.matchScore - a.matchScore);
+  }, [users, currentUser, selectedSubject, selectedGrade, searchQuery]);
+
+  const handleOfferSaved = (updatedUser) => {
+    setUsers((prev) =>
+      prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+    );
+    showToast(t.toasts.offerSaved);
+  };
+
+  // Profile edits come from ProfileModal (already persisted to localStorage).
+  // Updating `users` here immediately refreshes the navbar avatar/name.
+  const handleProfileUpdated = (updatedUser) => {
+    setUsers((prev) =>
+      prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+    );
+    showToast(t.toasts.profileSaved);
+  };
+
+  const handleSwapCreated = (newSwap) => {
+    setSwaps((prev) => [newSwap, ...prev]);
+    showToast(t.toasts.swapSent);
+    setActiveTab("swaps");
+  };
+
+  const handleSwapUpdated = (data) => {
+    if (data.swap) {
+      setSwaps((prev) =>
+        prev.map((s) => (s.id === data.swap.id ? data.swap : s))
+      );
+      if (data.swap.status === "accepted") {
+        showToast(t.toasts.swapAccepted, "cyan");
+      } else if (data.swap.status === "rejected") {
+        showToast(t.toasts.swapRejected, "amber");
+      } else if (data.swap.status === "completed") {
+        showToast(t.toasts.swapCompleted);
+      }
+    }
+    if (data.mentor) {
+      setUsers((prev) =>
+        prev.map((u) => (u.id === data.mentor.id ? data.mentor : u))
+      );
+    }
+  };
+
+  const currentRank = currentUser ? getRankInfo(currentUser.xp, lang) : null;
+
+  return (
+    <div className="min-h-screen bg-[#f8fafc] text-slate-900 transition-colors duration-300 dark:bg-[#09090b] dark:text-zinc-100">
+      {/* Ambient Background Glow */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-40 left-1/4 h-96 w-96 rounded-full bg-emerald-500/10 blur-[120px]" />
+        <div className="absolute top-1/3 right-1/4 h-96 w-96 rounded-full bg-cyan-500/10 blur-[130px]" />
+      </div>
+
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl dark:border-white/10 dark:bg-[#09090b]/80">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          {/* Logo */}
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white shadow-lg shadow-emerald-500/25">
+              <GraduationCap className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                  Edu<span className="text-emerald-500">Swap</span>
+                </span>
+                {!currentUser && (
+                  <span className="hidden rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 sm:inline-block dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
+                    {t.nav.guestBadge}
+                  </span>
+                )}
+              </div>
+              <p className="hidden text-[11px] text-slate-500 sm:block dark:text-zinc-400">
+                {t.brandSubtitle}
+              </p>
+            </div>
+          </div>
+
+          {/* Center Tabs */}
+          <nav className="order-3 flex w-full items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 xl:order-2 xl:w-auto dark:border-white/10 dark:bg-zinc-900/70">
+            <button
+              onClick={() => setActiveTab("feed")}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition xl:flex-initial ${
+                activeTab === "feed"
+                  ? "bg-white text-emerald-600 shadow-sm dark:bg-emerald-500/20 dark:text-emerald-300"
+                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              {t.nav.feed}
+            </button>
+            <button
+              onClick={() => setActiveTab("swaps")}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition xl:flex-initial ${
+                activeTab === "swaps"
+                  ? "bg-white text-cyan-600 shadow-sm dark:bg-cyan-500/20 dark:text-cyan-300"
+                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
+              }`}
+            >
+              <CalendarCheck className="h-3.5 w-3.5" />
+              {t.nav.swaps}
+              {pendingSwapsCount > 0 && (
+                <span className="ml-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-cyan-500 px-1 text-[10px] font-bold text-white">
+                  {pendingSwapsCount}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setActiveTab("leaderboard")}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition xl:flex-initial ${
+                activeTab === "leaderboard"
+                  ? "bg-white text-amber-600 shadow-sm dark:bg-amber-500/20 dark:text-amber-300"
+                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              {t.nav.leaderboard}
+            </button>
+          </nav>
+
+          {/* Right Controls: Admin, Lang, Theme, Auth/Profile */}
+          <div className="order-2 flex items-center gap-2 xl:order-3">
+            {currentUser?.role === "admin" && (
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-3 py-2 text-xs font-bold text-indigo-600 transition hover:bg-indigo-500/25 dark:text-indigo-300"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t.nav.admin}</span>
+              </Link>
+            )}
+
+            {/* UZ | RU Switcher */}
+            <button
+              onClick={toggleLang}
+              className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-500/40 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200"
+              title="Tilni almashtirish / Сменить язык"
+            >
+              <span className={lang === "uz" ? "text-emerald-500" : "opacity-50"}>
+                UZ
+              </span>
+              <span className="opacity-30">|</span>
+              <span className={lang === "ru" ? "text-emerald-500" : "opacity-50"}>
+                RU
+              </span>
+            </button>
+
+            {/* Dark / Light Mode Toggle */}
+            <button
+              onClick={toggleTheme}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-emerald-500/40 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200"
+              aria-label="Toggle Theme"
+            >
+              {isDark ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4 text-indigo-600" />
+              )}
+            </button>
+
+            {currentUser ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen(true)}
+                  title={t.profile.openTooltip}
+                  aria-haspopup="dialog"
+                  aria-label={t.profile.openTooltip}
+                  className="group flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-left transition hover:border-emerald-500/40 hover:bg-slate-50 dark:border-white/10 dark:bg-zinc-900/80 dark:hover:bg-zinc-800/80"
+                >
+                  {currentUser.avatarUrl ? (
+                    <img
+                      src={currentUser.avatarUrl}
+                      alt={currentUser.firstName}
+                      className="h-7 w-7 rounded-lg object-cover transition group-hover:scale-105"
+                    />
+                  ) : (
+                    <div
+                      className={`flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br ${
+                        AVATAR_COLORS[currentUser.avatarColor] || AVATAR_COLORS.emerald
+                      } text-[11px] font-bold text-white transition group-hover:scale-105`}
+                    >
+                      {getInitials(currentUser.firstName, currentUser.lastName)}
+                    </div>
+                  )}
+                  <div className="hidden leading-tight sm:block">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      {currentUser.firstName}
+                    </div>
+                    <div className="flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
+                      <Award className="h-3 w-3" />
+                      {currentUser.xp} XP
+                    </div>
+                  </div>
+                </button>
+                <button
+                  onClick={handleLogout}
+                  title={t.nav.logout}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-300"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setAuthOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-500/20 transition hover:brightness-110"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{t.nav.loginBtn}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="relative z-10 mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {/* Hero / User Banner */}
+        <section className="glass-card animate-fade-in mb-6 rounded-2xl p-5 sm:p-6">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+            <div className="space-y-1.5">
+              {currentUser ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl dark:text-white">
+                      {t.hero.welcomePrefix} {currentUser.firstName}!
+                    </h1>
+                    {currentRank && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${currentRank.badgeClass}`}
+                      >
+                        <Award className="h-3.5 w-3.5" />
+                        {currentRank.title}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-zinc-400">
+                    <span>
+                      {t.hero.learningFocus}{" "}
+                      <strong className="text-cyan-600 dark:text-cyan-300">
+                        {(currentUser.learnSkills || [])
+                          .map((s) => translateSubject(s, lang))
+                          .join(", ")}
+                      </strong>
+                    </span>
+                    <span>
+                      {t.hero.teachingFocus}{" "}
+                      <strong className="text-emerald-600 dark:text-emerald-300">
+                        {(currentUser.teachSkills || [])
+                          .map((s) => translateSubject(s, lang))
+                          .join(", ")}
+                      </strong>
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl dark:text-white">
+                    {t.hero.guestTitle}
+                  </h1>
+                  <p className="max-w-2xl text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-zinc-400">
+                    {t.hero.guestDesc}
+                  </p>
+                </>
+              )}
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <button
+                onClick={() => requireAuth(() => setOfferModalOpen(true))}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 transition hover:brightness-110"
+              >
+                <PlusCircle className="h-4 w-4" />
+                {currentUser ? t.hero.editSkillsBtn : t.hero.addOfferBtn}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Main Grid */}
+        {activeTab === "feed" && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left / Main Feed */}
+            <div className="space-y-5 lg:col-span-8 xl:col-span-9">
+              {/* Search & Filters */}
+              <div className="glass-card flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t.feed.searchPlaceholder}
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-4 pl-10 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-white dark:placeholder-zinc-500"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <select
+                    value={selectedSubject}
+                    onChange={(e) => setSelectedSubject(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-200"
+                  >
+                    <option value="ALL">{t.feed.allSubjects}</option>
+                    {SUBJECTS.map((s) => (
+                      <option key={s} value={s}>
+                        {translateSubject(s, lang)}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={selectedGrade}
+                    onChange={(e) => setSelectedGrade(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-200"
+                  >
+                    <option value="ALL">{t.feed.allGrades}</option>
+                    {GRADES.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Mentor Cards */}
+              {loading ? (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {[1, 2, 3, 4].map((i) => (
+                    <div
+                      key={i}
+                      className="glass-card h-56 animate-pulse rounded-2xl p-5"
+                    />
+                  ))}
+                </div>
+              ) : mentorsFeed.length === 0 ? (
+                <div className="glass-card flex flex-col items-center justify-center rounded-2xl py-16 text-center">
+                  <Users className="mb-3 h-10 w-10 text-slate-400 dark:text-zinc-600" />
+                  <h3 className="text-base font-bold text-slate-800 dark:text-zinc-200">
+                    {t.feed.emptyTitle}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-zinc-500">
+                    {t.feed.emptyDesc}
+                  </p>
+                  <button
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSelectedSubject("ALL");
+                      setSelectedGrade("ALL");
+                    }}
+                    className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-300"
+                  >
+                    {t.feed.resetFilters}
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {mentorsFeed.map((mentor) => {
+                    const grad =
+                      AVATAR_COLORS[mentor.avatarColor] || AVATAR_COLORS.emerald;
+                    const rank = getRankInfo(mentor.xp, lang);
+
+                    return (
+                      <article
+                        key={mentor.id}
+                        className={`glass-card glass-card-hover animate-fade-in relative flex flex-col justify-between rounded-2xl p-5 ${
+                          mentor.isSmartMatch
+                            ? "border-emerald-500/40 ring-1 ring-emerald-500/20"
+                            : ""
+                        }`}
+                      >
+                        <div>
+                          {/* Smart Match Badge */}
+                          {mentor.isSmartMatch && (
+                            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-500/40 dark:text-emerald-300">
+                                <Sparkles className="h-3 w-3" />
+                                {t.feed.smartMatchBadge}
+                              </span>
+                              {mentor.isMutualMatch && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                  {t.feed.mutualMatchBadge}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Header */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              {mentor.avatarUrl ? (
+                                <img
+                                  src={mentor.avatarUrl}
+                                  alt={mentor.firstName}
+                                  className="h-12 w-12 shrink-0 rounded-xl object-cover shadow-md"
+                                />
+                              ) : (
+                                <div
+                                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${grad} text-base font-bold text-white shadow-md`}
+                                >
+                                  {getInitials(mentor.firstName, mentor.lastName)}
+                                </div>
+                              )}
+                              <div>
+                                <h3 className="font-bold text-slate-900 dark:text-white">
+                                  {mentor.firstName} {mentor.lastName}
+                                </h3>
+                                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                                  <span>{mentor.grade}</span>
+                                  <span>•</span>
+                                  <span className="flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-300">
+                                    <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                    {mentor.rating || 5.0}
+                                  </span>
+                                  <span>•</span>
+                                  <span>
+                                    {mentor.lessonsGiven || 0} {t.feed.lessonsCount}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${rank.badgeClass}`}
+                            >
+                              {mentor.xp} XP
+                            </span>
+                          </div>
+
+                          {/* Bio */}
+                          <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-zinc-400">
+                            {mentor.bio}
+                          </p>
+
+                          {/* Skills */}
+                          <div className="mt-4 space-y-2">
+                            <div>
+                              <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                <Lightbulb className="h-3 w-3" />
+                                {t.feed.teaches}:
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {(mentor.teachSkills || []).map((skill) => {
+                                  const highlighted =
+                                    mentor.teachMatches?.includes(skill);
+                                  return (
+                                    <span
+                                      key={skill}
+                                      className={`rounded-lg px-2 py-0.5 text-[11px] font-medium ${
+                                        highlighted
+                                          ? "bg-emerald-500/20 font-semibold text-emerald-700 ring-1 ring-emerald-500/40 dark:text-emerald-200"
+                                          : "bg-slate-100 text-slate-700 dark:bg-zinc-800/80 dark:text-zinc-300"
+                                      }`}
+                                    >
+                                      {translateSubject(skill, lang)}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-cyan-600 dark:text-cyan-400">
+                                <BookOpen className="h-3 w-3" />
+                                {t.feed.wantsToLearn}:
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {(mentor.learnSkills || []).map((skill) => (
+                                  <span
+                                    key={skill}
+                                    className="rounded-lg bg-cyan-500/10 px-2 py-0.5 text-[11px] font-medium text-cyan-700 dark:text-cyan-300"
+                                  >
+                                    {translateSubject(skill, lang)}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* CTA Button */}
+                        <div className="mt-4 border-t border-slate-200/80 pt-3.5 dark:border-white/10">
+                          <button
+                            onClick={() =>
+                              requireAuth(() => setRequestMentor(mentor))
+                            }
+                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-500/15 transition hover:brightness-110"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            {t.feed.askHelpBtn}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right Sidebar Stats */}
+            <aside className="lg:col-span-4 xl:col-span-3">
+              <div className="sticky top-24">
+                <StatsPanel users={users} swaps={swaps} />
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {activeTab === "swaps" && (
+          <MySwapsView
+            swaps={swaps}
+            users={users}
+            currentUser={currentUser}
+            onStatusChange={handleSwapUpdated}
+            onOpenChat={(swap, otherUser) =>
+              requireAuth(() =>
+                setChatState({ open: true, swap, otherUser })
+              )
+            }
+            onOpenComplete={(swap, mentor) =>
+              requireAuth(() =>
+                setCompleteState({ open: true, swap, mentor })
+              )
+            }
+            onRequireAuth={() => setAuthOpen(true)}
+          />
+        )}
+
+        {activeTab === "leaderboard" && (
+          <LeaderboardView users={users} currentUser={currentUser} />
+        )}
+      </main>
+
+      {/* Modals */}
+      <AuthModal
+        isOpen={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onAuthSuccess={handleAuthSuccess}
+      />
+
+      <GoogleOnboardingModal
+        isOpen={Boolean(onboardingUser)}
+        user={onboardingUser}
+        onComplete={(updatedUser) => {
+          setUsers((prev) =>
+            prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+          );
+          setOnboardingUser(null);
+          showToast(t.toasts.offerSaved);
+        }}
+      />
+
+      <ProfileModal
+        isOpen={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        user={currentUser}
+        onUpdated={handleProfileUpdated}
+      />
+
+      <CreateOfferModal
+        isOpen={offerModalOpen}
+        onClose={() => setOfferModalOpen(false)}
+        currentUser={currentUser}
+        onSaved={handleOfferSaved}
+      />
+
+      <SwapRequestModal
+        isOpen={Boolean(requestMentor)}
+        onClose={() => setRequestMentor(null)}
+        mentor={requestMentor}
+        currentUser={currentUser}
+        onSuccess={handleSwapCreated}
+      />
+
+      <CompleteSwapModal
+        isOpen={completeState.open}
+        onClose={() =>
+          setCompleteState({ open: false, swap: null, mentor: null })
+        }
+        swap={completeState.swap}
+        mentor={completeState.mentor}
+        onCompleted={handleSwapUpdated}
+      />
+
+      <MiniChatModal
+        isOpen={chatState.open}
+        onClose={() =>
+          setChatState({ open: false, swap: null, otherUser: null })
+        }
+        swap={chatState.swap}
+        currentUser={currentUser}
+        otherUser={chatState.otherUser}
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="animate-modal-in fixed right-5 bottom-5 z-50 flex items-center gap-2.5 rounded-2xl border border-emerald-500/30 bg-white/95 px-4 py-3 text-sm font-semibold text-slate-900 shadow-2xl backdrop-blur-md dark:bg-zinc-900/95 dark:text-white">
+          <CheckCircle2
+            className={`h-4 w-4 shrink-0 ${
+              toast.type === "amber"
+                ? "text-amber-500"
+                : toast.type === "cyan"
+                ? "text-cyan-500"
+                : "text-emerald-500"
+            }`}
+          />
+          <span>{toast.message}</span>
+          <button
+            onClick={() => setToast(null)}
+            aria-label={t.common.close}
+            className="ml-1 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
