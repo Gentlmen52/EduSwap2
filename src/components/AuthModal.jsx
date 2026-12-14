@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Sparkles,
   UserPlus,
@@ -12,13 +12,52 @@ import {
   Lightbulb,
   Mail,
   Lock,
+  Eye,
+  EyeOff,
   Shield,
   UserCheck,
   FlaskConical,
 } from "lucide-react";
 import { SUBJECTS, GRADES, translateSubject } from "@/lib/constants";
 import { useLanguage } from "@/context/LanguageContext";
-import { login, register, testLogin, mockGoogleLogin } from "@/lib/clientDb";
+import { login, register, testLogin, googleLogin } from "@/lib/clientDb";
+
+const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+
+// Loads Google Identity Services once and reuses the same promise.
+let googleScriptPromise = null;
+function loadGoogleIdentityScript() {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Google OAuth faqat brauzerda ishlaydi"));
+  }
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  if (!googleScriptPromise) {
+    googleScriptPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-eduswap-google="1"]');
+      const script = existing || document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.dataset.eduswapGoogle = "1";
+      script.onload = () => resolve();
+      script.onerror = () => {
+        googleScriptPromise = null;
+        reject(new Error("Google skriptini yuklab bo'lmadi"));
+      };
+      if (!existing) document.head.appendChild(script);
+    });
+  }
+  return googleScriptPromise;
+}
+
+function fetchGoogleProfile(accessToken) {
+  return fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }).then((res) => {
+    if (!res.ok) throw new Error("Google profilini olib bo'lmadi");
+    return res.json();
+  });
+}
 
 function GoogleLogo() {
   return (
@@ -51,10 +90,12 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   // Login fields (supports email or Login e.g. KBexruz)
   const [identifier, setIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
 
   // Register fields
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [grade, setGrade] = useState(GRADES[2]);
@@ -64,6 +105,14 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  // Preload Google Identity Services so the popup opens inside the click's
+  // user gesture (a network await first can get the popup blocked).
+  useEffect(() => {
+    if (isOpen && GOOGLE_CLIENT_ID) {
+      loadGoogleIdentityScript().catch(() => {});
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -75,21 +124,91 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
     }
   };
 
-  // Mock Google auth: no OAuth redirect, just a local demo Google account.
+  // Real Google OAuth 2.0 sign-in via Google Identity Services.
+  // Falls back to the local demo Google account when no OAuth Client ID is
+  // configured, so the demo keeps working without Google Cloud credentials.
   const handleGoogleSignIn = async () => {
     setError("");
+
+    if (!GOOGLE_CLIENT_ID) {
+      try {
+        const user = googleLogin({
+          email: "google.demo@eduswap.uz",
+          firstName: "Google",
+          lastName: "Demo",
+          name: "Google Demo",
+        });
+        onAuthSuccess(user, "login");
+        onClose();
+      } catch (err) {
+        setError(err?.message || t.auth.googleError);
+      }
+      return;
+    }
+
     setLoading(true);
     try {
-      const user = mockGoogleLogin({
-        email: "google.demo@eduswap.uz",
-        firstName: "Google",
-        lastName: "Demo",
-        name: "Google Demo",
+      await loadGoogleIdentityScript();
+
+      const profile = await new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (fn, value) => {
+          if (settled) return;
+          settled = true;
+          fn(value);
+        };
+
+        const client = window.google.accounts.oauth2.initTokenClient({
+          client_id: GOOGLE_CLIENT_ID,
+          scope: "openid email profile",
+          callback: async (tokenResponse) => {
+            if (tokenResponse?.error) {
+              finish(reject, new Error(tokenResponse.error));
+              return;
+            }
+            try {
+              const info = await fetchGoogleProfile(tokenResponse.access_token);
+              finish(resolve, info);
+            } catch (err) {
+              finish(reject, err);
+            }
+          },
+          error_callback: (err) => {
+            finish(reject, new Error(err?.type || "google_error"));
+          },
+        });
+
+        try {
+          client.requestAccessToken({ prompt: "" });
+        } catch (err) {
+          finish(reject, err);
+        }
       });
+
+      if (!profile?.email) {
+        throw new Error("Google akkaunt emaili topilmadi");
+      }
+
+      const fullName = (profile.name || "").trim();
+      const nameParts = fullName.split(/\s+/).filter(Boolean);
+      const user = googleLogin({
+        email: profile.email,
+        firstName: profile.given_name || nameParts[0] || "Google",
+        lastName:
+          profile.family_name ||
+          (nameParts.length > 1 ? nameParts[nameParts.length - 1] : "User"),
+        name: fullName || profile.email,
+        image: profile.picture || null,
+      });
+
       onAuthSuccess(user, "login");
       onClose();
     } catch (err) {
-      setError(err?.message || "Google bilan kirishda xatolik");
+      const code = String(err?.message || "");
+      // Closing the Google popup or cancelling consent is not an error.
+      if (!/popup_closed|access_denied|user_cancel/i.test(code)) {
+        setError(code || t.auth.googleError);
+      }
     } finally {
       setLoading(false);
     }
@@ -191,7 +310,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
               >
                 <GoogleLogo />
                 <span>{t.auth.googleBtn}</span>
@@ -260,14 +380,34 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                       <Lock className="h-3.5 w-3.5 text-cyan-500" />
                       {t.auth.passwordLabel}
                     </label>
-                    <input
-                      type="password"
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-white dark:placeholder-zinc-500"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showLoginPassword ? "text" : "password"}
+                        required
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-white dark:placeholder-zinc-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword((v) => !v)}
+                        aria-label={
+                          showLoginPassword ? t.auth.hidePassword : t.auth.showPassword
+                        }
+                        title={
+                          showLoginPassword ? t.auth.hidePassword : t.auth.showPassword
+                        }
+                        aria-pressed={showLoginPassword}
+                        className="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-3 text-slate-400 transition hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:text-zinc-500 dark:hover:text-white"
+                      >
+                        {showLoginPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <button
@@ -326,15 +466,35 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                       <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-zinc-300">
                         {t.auth.passwordLabel} *
                       </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={4}
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        placeholder="••••••"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-white"
-                      />
+                      <div className="relative">
+                        <input
+                          type={showRegPassword ? "text" : "password"}
+                          required
+                          minLength={4}
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          placeholder="••••••"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-10 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegPassword((v) => !v)}
+                          aria-label={
+                            showRegPassword ? t.auth.hidePassword : t.auth.showPassword
+                          }
+                          title={
+                            showRegPassword ? t.auth.hidePassword : t.auth.showPassword
+                          }
+                          aria-pressed={showRegPassword}
+                          className="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-2.5 text-slate-400 transition hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:text-zinc-500 dark:hover:text-white"
+                        >
+                          {showRegPassword ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
 

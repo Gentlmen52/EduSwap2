@@ -598,9 +598,10 @@ export function testLogin(testType) {
   return publicUser(user);
 }
 
-// Mock Google sign-in (no OAuth): reuses a single demo Google account and
-// flags it for onboarding on first creation, like the old NextAuth flow.
-export function mockGoogleLogin(profile = {}) {
+// Google sign-in upsert: creates a local account on first sign-in and reuses
+// it afterwards. Works both with a real Google profile (OAuth via Google
+// Identity Services) and with the built-in demo fallback profile.
+export function googleLogin(profile = {}) {
   const email = (profile.email || "google.demo@eduswap.uz").trim().toLowerCase();
   const db = loadDb();
   const existing = db.users.find((u) => u.email === email);
@@ -644,7 +645,8 @@ export function mockGoogleLogin(profile = {}) {
   return publicUser(user);
 }
 
-export const googleLogin = mockGoogleLogin;
+// Backwards-compatible alias used by older demo code paths.
+export const mockGoogleLogin = googleLogin;
 
 // ---------- Swaps ----------
 

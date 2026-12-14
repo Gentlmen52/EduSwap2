@@ -306,7 +306,7 @@ export default function EduSwapApp() {
           <nav className="order-3 flex w-full items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 xl:order-2 xl:w-auto dark:border-white/10 dark:bg-zinc-900/70">
             <button
               onClick={() => setActiveTab("feed")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition xl:flex-initial ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition whitespace-nowrap xl:flex-initial ${
                 activeTab === "feed"
                   ? "bg-white text-emerald-600 shadow-sm dark:bg-emerald-500/20 dark:text-emerald-300"
                   : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
@@ -317,7 +317,7 @@ export default function EduSwapApp() {
             </button>
             <button
               onClick={() => setActiveTab("swaps")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition xl:flex-initial ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition whitespace-nowrap xl:flex-initial ${
                 activeTab === "swaps"
                   ? "bg-white text-cyan-600 shadow-sm dark:bg-cyan-500/20 dark:text-cyan-300"
                   : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
@@ -333,7 +333,7 @@ export default function EduSwapApp() {
             </button>
             <button
               onClick={() => setActiveTab("leaderboard")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition xl:flex-initial ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition whitespace-nowrap xl:flex-initial ${
                 activeTab === "leaderboard"
                   ? "bg-white text-amber-600 shadow-sm dark:bg-amber-500/20 dark:text-amber-300"
                   : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
