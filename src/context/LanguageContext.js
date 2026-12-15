@@ -13,6 +13,7 @@ export function LanguageProvider({ children }) {
     const saved = typeof window !== "undefined" ? localStorage.getItem(LANG_STORAGE_KEY) : null;
     if (saved === "uz" || saved === "ru") {
       setLangState(saved);
+      document.documentElement.lang = saved;
     }
   }, []);
 

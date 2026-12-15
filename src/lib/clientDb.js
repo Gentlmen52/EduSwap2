@@ -48,9 +48,8 @@ function seedData() {
         email: "azizbek.demo@eduswap.uz",
         password: "demo123",
         role: "user",
-        provider: "test",
-        isTestAccount: true,
-        grade: '9-"A"',
+        provider: "credentials",
+        grade: '10-"A"',
         bio: "Matematika va IT fanlariga qiziqaman. Ingliz tilini kuchaytirish uchun mentor izlayapman.",
         teachSkills: ["Matematika", "Dasturlash / IT"],
         learnSkills: ["Ingliz tili", "Fizika"],
@@ -63,31 +62,6 @@ function seedData() {
         isBanned: false,
         needsOnboarding: false,
         createdAt: "2026-11-10T08:30:00.000Z",
-      },
-      {
-        id: "u_demo_admin",
-        login: "demo_admin",
-        name: "Demo Admin",
-        firstName: "Demo",
-        lastName: "Admin",
-        email: "admin@eduswap.uz",
-        password: "admin123",
-        role: "admin",
-        provider: "test",
-        isTestAccount: true,
-        grade: "Admin",
-        bio: "Sinov rejimidagi Admin akkaunti.",
-        teachSkills: ["Matematika"],
-        learnSkills: ["Ingliz tili"],
-        xp: 1200,
-        rating: 5.0,
-        ratingCount: 10,
-        lessonsGiven: 12,
-        avatarColor: "indigo",
-        image: null,
-        isBanned: false,
-        needsOnboarding: false,
-        createdAt: "2026-11-02T08:00:00.000Z",
       },
       {
         id: "u1",
@@ -255,6 +229,7 @@ function seedData() {
         createdAt: "2026-12-02T13:05:00.000Z",
       },
     ],
+    notifications: [],
   };
 }
 
@@ -273,7 +248,75 @@ function normalizeDb(parsed) {
     users: Array.isArray(parsed?.users) ? parsed.users : [],
     swaps: Array.isArray(parsed?.swaps) ? parsed.swaps : [],
     messages: Array.isArray(parsed?.messages) ? parsed.messages : [],
+    notifications: Array.isArray(parsed?.notifications) ? parsed.notifications : [],
   };
+}
+
+// One-time cleanup for browsers that still hold the former Test Mode seeds.
+// Removes the old demo admin and all of its dependent rows, and strips the
+// test-account markers from remaining users. Returns true when it changed data.
+function migrateLegacyTestData(db) {
+  let changed = false;
+  const removedIds = new Set();
+
+  db.users = db.users.filter((u) => {
+    const email = (u.email || "").toLowerCase();
+    const isDemoAdmin =
+      u.id === "u_demo_admin" ||
+      (u.provider === "test" && email === "admin@eduswap.uz");
+    // Accounts created by the removed "Demo Google" fallback. Real Google
+    // accounts keep their own Google email/ID and are left untouched.
+    const isDemoGoogle =
+      u.id === "u_mxkeijhewsbe3k" ||
+      email === "google.demo@eduswap.uz";
+    if (isDemoAdmin || isDemoGoogle) {
+      removedIds.add(u.id);
+      changed = true;
+      return false;
+    }
+    return true;
+  });
+
+  db.users.forEach((u) => {
+    if (u.provider === "test") {
+      u.provider = "credentials";
+      changed = true;
+    }
+    if ("isTestAccount" in u) {
+      delete u.isTestAccount;
+      changed = true;
+    }
+    if (typeof u.grade === "string" && /^9\s*-?\s*"?a"?$/i.test(u.grade.trim())) {
+      u.grade = '10-"A"';
+      changed = true;
+    }
+    if (typeof u.bio === "string" && u.bio.includes('9-"A"')) {
+      u.bio = u.bio.replaceAll('9-"A"', '10-"A"');
+      changed = true;
+    }
+  });
+
+  if (removedIds.size > 0) {
+    const beforeSwaps = db.swaps.length;
+    const beforeMessages = db.messages.length;
+    db.swaps = db.swaps.filter(
+      (s) => !removedIds.has(s.studentId) && !removedIds.has(s.mentorId)
+    );
+    db.messages = db.messages.filter(
+      (m) => !removedIds.has(m.senderId) && !removedIds.has(m.userId)
+    );
+    db.notifications = db.notifications.filter(
+      (n) => !removedIds.has(n.userId) && !removedIds.has(n.actorId)
+    );
+    if (
+      beforeSwaps !== db.swaps.length ||
+      beforeMessages !== db.messages.length
+    ) {
+      changed = true;
+    }
+  }
+
+  return changed;
 }
 
 // Seeds on first use and persists the seed, so data survives refresh.
@@ -287,7 +330,9 @@ export function loadDb() {
       saveDb(seeded);
       return clone(seeded);
     }
-    return normalizeDb(JSON.parse(raw));
+    const db = normalizeDb(JSON.parse(raw));
+    if (migrateLegacyTestData(db)) saveDb(db);
+    return db;
   } catch {
     const seeded = seedData();
     try {
@@ -315,6 +360,95 @@ function mutate(mutator) {
   const result = mutator(db);
   saveDb(db);
   return result;
+}
+
+// ---------- Notifications (internal helpers) ----------
+
+function pushNotification(db, data) {
+  const notification = {
+    id: uid("ntf"),
+    userId: data.userId,
+    type: data.type || "info",
+    actorId: data.actorId || null,
+    actorName: data.actorName || "",
+    subject: data.subject || "",
+    topic: data.topic || "",
+    amount: typeof data.amount === "number" ? data.amount : null,
+    tab: data.tab || "feed",
+    read: false,
+    createdAt: new Date().toISOString(),
+  };
+  db.notifications.unshift(notification);
+  if (db.notifications.length > 200) db.notifications.length = 200;
+  return notification;
+}
+
+function displayName(user) {
+  if (!user) return "";
+  return `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.name || "";
+}
+
+// ---------- Notifications (public API) ----------
+
+export function listNotifications(userId) {
+  if (!userId) return [];
+  return loadDb()
+    .notifications.filter((n) => n.userId === userId)
+    .slice()
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+    .map((n) => clone(n));
+}
+
+export const getNotifications = listNotifications;
+
+export function getUnreadNotificationCount(userId) {
+  if (!userId) return 0;
+  return loadDb().notifications.filter((n) => n.userId === userId && !n.read)
+    .length;
+}
+
+export function markNotificationRead(id) {
+  if (!id) return { success: false };
+  return mutate((db) => {
+    const n = db.notifications.find((x) => x.id === id);
+    if (n) n.read = true;
+    return { success: Boolean(n) };
+  });
+}
+
+export function markAllNotificationsRead(userId) {
+  if (!userId) return { success: false };
+  return mutate((db) => {
+    db.notifications.forEach((n) => {
+      if (n.userId === userId) n.read = true;
+    });
+    return { success: true };
+  });
+}
+
+export function deleteNotification(id) {
+  if (!id) return { success: false };
+  return mutate((db) => {
+    db.notifications = db.notifications.filter((n) => n.id !== id);
+    return { success: true };
+  });
+}
+
+export function clearNotifications(userId) {
+  if (!userId) return { success: false };
+  return mutate((db) => {
+    db.notifications = db.notifications.filter((n) => n.userId !== userId);
+    return { success: true };
+  });
+}
+
+// Adds one notification without touching other data. Used by the call layer.
+export function notifyUser(data = {}) {
+  if (!data.userId) return null;
+  return mutate((db) => {
+    if (!findUser(db, data.userId)) return null;
+    return clone(pushNotification(db, data));
+  });
 }
 
 export function resetClientDb() {
@@ -454,8 +588,8 @@ export function createUser(data = {}) {
   const teachSkills = Array.isArray(data.teachSkills) ? data.teachSkills : [];
   const learnSkills = Array.isArray(data.learnSkills) ? data.learnSkills : [];
 
-  if (!firstName || !lastName || !grade) {
-    throw new Error("Ism, familiya va sinf majburiy maydonlardir");
+  if (!firstName || !grade) {
+    throw new Error("Ism va sinf majburiy maydonlardir");
   }
   if (teachSkills.length === 0 || learnSkills.length === 0) {
     throw new Error("Kamida bitta biladigan va bitta o'rganmoqchi fanni tanlang");
@@ -504,7 +638,9 @@ export function updateUser(id, patch = {}) {
     if (Array.isArray(patch.learnSkills)) user.learnSkills = patch.learnSkills;
     if (typeof patch.xpDelta === "number") user.xp = Math.max(0, (user.xp || 0) + patch.xpDelta);
     if (typeof patch.firstName === "string" && patch.firstName.trim()) user.firstName = patch.firstName.trim();
-    if (typeof patch.lastName === "string" && patch.lastName.trim()) user.lastName = patch.lastName.trim();
+    if (typeof patch.lastName === "string") user.lastName = patch.lastName.trim();
+    if (patch.image !== undefined) user.image = patch.image || null;
+    else if (patch.avatarUrl !== undefined) user.image = patch.avatarUrl || null;
     user.name = `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.name;
     return publicUser(user);
   });
@@ -522,6 +658,9 @@ export function deleteUser(id) {
     db.swaps = db.swaps.filter((s) => s.studentId !== id && s.mentorId !== id);
     db.messages = db.messages.filter(
       (m) => m.senderId !== id && !removedSwapIds.includes(m.swapId)
+    );
+    db.notifications = (db.notifications || []).filter(
+      (n) => n.userId !== id && n.actorId !== id
     );
   });
   if (getSessionUserId() === id) clearSession();
@@ -556,7 +695,7 @@ export function register(data = {}) {
   const teachSkills = Array.isArray(data.teachSkills) ? data.teachSkills : [];
   const learnSkills = Array.isArray(data.learnSkills) ? data.learnSkills : [];
 
-  if (!email || !password || !firstName || !lastName || !grade) {
+  if (!email || !password || !firstName || !grade) {
     throw new Error("Barcha majburiy maydonlarni to'ldiring");
   }
   if (password.length < 4) {
@@ -585,24 +724,11 @@ export function register(data = {}) {
   return user;
 }
 
-// Demo quick-login, mirrors the old custom-auth "test" action.
-export function testLogin(testType) {
-  const targetEmail =
-    testType === "admin" ? "admin@eduswap.uz" : "azizbek.demo@eduswap.uz";
-  const user = loadDb().users.find((u) => u.email === targetEmail);
-  if (!user) throw new Error("Sinov akkaunti topilmadi");
-  if (user.isBanned || user.banned) {
-    throw new Error("Sizning akkauntingiz administrator tomonidan bloklangan");
-  }
-  setSessionUserId(user.id);
-  return publicUser(user);
-}
-
-// Google sign-in upsert: creates a local account on first sign-in and reuses
-// it afterwards. Works both with a real Google profile (OAuth via Google
-// Identity Services) and with the built-in demo fallback profile.
+// Google sign-in upsert: creates a local account on first real Google
+// sign-in and reuses it afterwards. There is no demo/fallback profile.
 export function googleLogin(profile = {}) {
-  const email = (profile.email || "google.demo@eduswap.uz").trim().toLowerCase();
+  const email = (profile.email || "").trim().toLowerCase();
+  if (!email) throw new Error("Google akkaunt emaili topilmadi");
   const db = loadDb();
   const existing = db.users.find((u) => u.email === email);
   if (existing) {
@@ -612,8 +738,9 @@ export function googleLogin(profile = {}) {
     setSessionUserId(existing.id);
     return publicUser(existing);
   }
-  const firstName = profile.firstName || "Google";
-  const lastName = profile.lastName || "Demo";
+  const fallbackName = email.split("@")[0] || "Google";
+  const firstName = profile.firstName || profile.given_name || fallbackName;
+  const lastName = profile.lastName || profile.family_name || "";
   const user = mutate((rawDb) => {
     const created = {
       id: uid("u"),
@@ -644,9 +771,6 @@ export function googleLogin(profile = {}) {
   setSessionUserId(user.id);
   return publicUser(user);
 }
-
-// Backwards-compatible alias used by older demo code paths.
-export const mockGoogleLogin = googleLogin;
 
 // ---------- Swaps ----------
 
@@ -701,6 +825,15 @@ export function createSwap(data = {}) {
       updatedAt: now,
     };
     db.swaps.unshift(swap);
+    pushNotification(db, {
+      userId: mentorId,
+      type: "swap_request",
+      actorId: studentId,
+      actorName: displayName(findUser(db, studentId)),
+      subject,
+      topic: swap.topic,
+      tab: "swaps",
+    });
     return publicSwap(swap);
   });
 }
@@ -727,6 +860,24 @@ export function updateSwap(id, patch = {}) {
     if (typeof review === "string") swap.review = review.trim();
     if (status === "completed" && !wasCompleted) swap.xpAwarded = 50;
     swap.updatedAt = now;
+
+    const notify = (userId, actorId, type) => {
+      pushNotification(db, {
+        userId,
+        type,
+        actorId,
+        actorName: displayName(findUser(db, actorId)),
+        subject: swap.subject,
+        topic: swap.topic,
+        tab: "swaps",
+      });
+    };
+
+    if (status === "accepted") notify(swap.studentId, swap.mentorId, "swap_accepted");
+    if (status === "rejected") notify(swap.studentId, swap.mentorId, "swap_rejected");
+    if (status === "completed" && !wasCompleted) {
+      notify(swap.mentorId, swap.studentId, "swap_completed");
+    }
 
     let mentor = null;
     if (status === "completed" && !wasCompleted) {
@@ -795,6 +946,20 @@ export function createMessage(data = {}) {
       createdAt: new Date().toISOString(),
     };
     db.messages.push(message);
+    const swap = db.swaps.find((s) => s.id === swapId);
+    const recipientId =
+      swap && swap.studentId === senderId ? swap.mentorId : swap?.studentId;
+    if (recipientId && recipientId !== senderId) {
+      pushNotification(db, {
+        userId: recipientId,
+        type: "message",
+        actorId: senderId,
+        actorName: message.senderName,
+        subject: swap.subject,
+        topic: text.trim().slice(0, 120),
+        tab: "swaps",
+      });
+    }
     return publicMessage(message);
   });
 }
@@ -836,17 +1001,51 @@ export function adminUserAction({ adminId, targetUserId, action, xpAmount, role 
     throw new Error("Majburiy parametrlar yetishmayapti");
   }
   return mutate((db) => {
-    assertAdmin(db, adminId);
+    const admin = assertAdmin(db, adminId);
     const target = findUser(db, targetUserId);
     if (!target) throw new Error("Foydalanuvchi topilmadi");
     if (action === "ban") target.isBanned = true;
     else if (action === "unban") target.isBanned = false;
     else if (action === "bonusXp") {
-      target.xp = Math.max(0, (target.xp || 0) + (Number(xpAmount) || 50));
+      const before = target.xp || 0;
+      target.xp = Math.max(0, before + (Number(xpAmount) || 50));
+      const applied = target.xp - before;
+      if (applied !== 0) {
+        pushNotification(db, {
+          userId: target.id,
+          type: "xp",
+          actorId: admin.id,
+          actorName: displayName(admin),
+          amount: applied,
+          tab: "leaderboard",
+        });
+      }
     } else if (action === "setRole" && (role === "admin" || role === "user")) {
       target.role = role;
     }
     return publicUser(target);
+  });
+}
+
+// Adds/subtracts XP with a 0 floor. Used by the video lesson room.
+export function adjustUserXp(userId, delta, { notify = false } = {}) {
+  if (!userId) throw new Error("Foydalanuvchi ID si ko'rsatilmagan");
+  const amount = Number(delta) || 0;
+  return mutate((db) => {
+    const user = findUser(db, userId);
+    if (!user) throw new Error("Foydalanuvchi topilmadi");
+    const before = user.xp || 0;
+    user.xp = Math.max(0, before + amount);
+    const applied = user.xp - before;
+    if (notify && applied !== 0) {
+      pushNotification(db, {
+        userId: user.id,
+        type: "xp",
+        amount: applied,
+        tab: "leaderboard",
+      });
+    }
+    return publicUser(user);
   });
 }
 
@@ -896,9 +1095,16 @@ const clientDb = {
   deleteUser,
   login,
   register,
-  testLogin,
-  mockGoogleLogin,
   googleLogin,
+  listNotifications,
+  getNotifications,
+  getUnreadNotificationCount,
+  markNotificationRead,
+  markAllNotificationsRead,
+  deleteNotification,
+  clearNotifications,
+  notifyUser,
+  adjustUserXp,
   listSwaps,
   getSwaps,
   createSwap,

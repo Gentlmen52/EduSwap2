@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import {
   GraduationCap,
@@ -24,6 +25,7 @@ import {
   PlusCircle,
   CheckCircle2,
   X,
+  Video,
 } from "lucide-react";
 import {
   SUBJECTS,
@@ -45,11 +47,28 @@ import MiniChatModal from "./MiniChatModal";
 import MySwapsView from "./MySwapsView";
 import LeaderboardView from "./LeaderboardView";
 import StatsPanel from "./StatsPanel";
-import { loadInitialData, listUsers, setSessionUserId, clearSession } from "@/lib/clientDb";
+import NotificationsBell from "./NotificationsBell";
+import PreCallModal from "./PreCallModal";
+import IncomingCallModal from "./IncomingCallModal";
+import OutgoingCallModal from "./OutgoingCallModal";
+import {
+  loadInitialData,
+  listUsers,
+  setSessionUserId,
+  clearSession,
+  getNotifications,
+  getUnreadNotificationCount,
+  markNotificationRead,
+  markAllNotificationsRead,
+  clearNotifications,
+  notifyUser,
+} from "@/lib/clientDb";
+import { fetchCalls, updateCallRequest } from "@/lib/callClient";
 
 export default function EduSwapApp() {
   const { lang, toggleLang, t } = useLanguage();
   const { isDark, toggleTheme } = useTheme();
+  const router = useRouter();
 
   const [users, setUsers] = useState([]);
   const [swaps, setSwaps] = useState([]);
@@ -79,6 +98,22 @@ export default function EduSwapApp() {
     mentor: null,
   });
 
+  // Notifications + live video call state
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [preCall, setPreCall] = useState({
+    open: false,
+    target: null,
+    mentor: null,
+    student: null,
+  });
+  const [incomingCall, setIncomingCall] = useState(null);
+  const [outgoingCall, setOutgoingCall] = useState(null);
+
+  const seenIncomingRef = useRef(new Set());
+  const notificationsInitializedRef = useRef(false);
+  const unreadRef = useRef(0);
+
   // Floating Toast
   const [toast, setToast] = useState(null);
 
@@ -89,6 +124,31 @@ export default function EduSwapApp() {
       setToast((prev) => (prev?.id === id ? null : prev));
     }, 3400);
   }, []);
+
+  const refreshNotifications = useCallback(
+    (userId) => {
+      if (!userId) {
+        setNotifications([]);
+        setUnreadCount(0);
+        unreadRef.current = 0;
+        notificationsInitializedRef.current = false;
+        return;
+      }
+      const list = getNotifications(userId);
+      const count = getUnreadNotificationCount(userId);
+      setNotifications(list);
+      setUnreadCount(count);
+      if (
+        notificationsInitializedRef.current &&
+        count > unreadRef.current
+      ) {
+        showToast(t.notifications.newToast, "cyan");
+      }
+      notificationsInitializedRef.current = true;
+      unreadRef.current = count;
+    },
+    [showToast, t.notifications.newToast]
+  );
 
   // Hydration-safe initial load: state starts empty (matching SSR output),
   // then useEffect reads the localStorage store and flips loading off.
@@ -116,6 +176,80 @@ export default function EduSwapApp() {
     [users, currentUserId]
   );
 
+  // Keep the notification bell in sync with this tab and other tabs.
+  useEffect(() => {
+    refreshNotifications(currentUserId);
+  }, [currentUserId, refreshNotifications]);
+
+  useEffect(() => {
+    const onUpdate = () => refreshNotifications(currentUserId);
+    window.addEventListener("eduswap-db-updated", onUpdate);
+    window.addEventListener("storage", onUpdate);
+    return () => {
+      window.removeEventListener("eduswap-db-updated", onUpdate);
+      window.removeEventListener("storage", onUpdate);
+    };
+  }, [currentUserId, refreshNotifications]);
+
+  // Poll for incoming calls every 2.5 seconds (ringing calls addressed to me).
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setIncomingCall(null);
+      seenIncomingRef.current.clear();
+      return;
+    }
+    let active = true;
+
+    const poll = async () => {
+      try {
+        const calls = await fetchCalls({
+          userId: currentUser.id,
+          status: "ringing",
+        });
+        if (!active) return;
+
+        const fresh = calls.find(
+          (call) =>
+            call.callerId !== currentUser.id &&
+            !seenIncomingRef.current.has(call.id) &&
+            Date.now() - new Date(call.createdAt).getTime() < 120000
+        );
+        if (fresh) {
+          seenIncomingRef.current.add(fresh.id);
+          setIncomingCall(fresh);
+          try {
+            notifyUser({
+              userId: currentUser.id,
+              type: "call",
+              actorId: fresh.callerId,
+              actorName: fresh.callerName,
+              subject: fresh.subject,
+              tab: "feed",
+              callId: fresh.id,
+            });
+          } catch {
+            // notification is best-effort
+          }
+        }
+
+        setIncomingCall((previous) => {
+          if (!previous) return previous;
+          const stillRinging = calls.some((call) => call.id === previous.id);
+          return stillRinging ? previous : null;
+        });
+      } catch {
+        // keep polling silently
+      }
+    };
+
+    poll();
+    const timer = setInterval(poll, 2500);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [currentUser?.id]);
+
   const requireAuth = useCallback(
     (callback) => {
       if (!currentUser) {
@@ -141,6 +275,7 @@ export default function EduSwapApp() {
       });
     }
     setCurrentUserId(user.id);
+    refreshNotifications(user.id);
     if (user.needsOnboarding) {
       setOnboardingUser(user);
     }
@@ -155,10 +290,111 @@ export default function EduSwapApp() {
     setCurrentUserId(null);
     setOnboardingUser(null);
     setProfileOpen(false);
+    setIncomingCall(null);
+    setOutgoingCall(null);
+    setPreCall({ open: false, target: null, mentor: null, student: null });
     clearSession();
     if (activeTab === "swaps") setActiveTab("feed");
     showToast(t.toasts.logoutSuccess, "cyan");
   };
+
+  const handleNotificationOpen = (notification) => {
+    try {
+      markNotificationRead(notification.id);
+    } catch {
+      // ignore
+    }
+    refreshNotifications(currentUser?.id);
+    if (["feed", "swaps", "leaderboard"].includes(notification.tab)) {
+      setActiveTab(notification.tab);
+    }
+  };
+
+  const handleMarkAllNotifications = () => {
+    if (!currentUser?.id) return;
+    try {
+      markAllNotificationsRead(currentUser.id);
+    } catch {
+      // ignore
+    }
+    refreshNotifications(currentUser.id);
+  };
+
+  const handleClearNotifications = () => {
+    if (!currentUser?.id) return;
+    try {
+      clearNotifications(currentUser.id);
+    } catch {
+      // ignore
+    }
+    refreshNotifications(currentUser.id);
+  };
+
+  const startMentorCall = (mentor) => {
+    if (!currentUser) return;
+    setPreCall({
+      open: true,
+      target: mentor,
+      mentor,
+      student: currentUser,
+    });
+  };
+
+  const startSwapCall = (swap, otherUser) => {
+    if (!currentUser || !otherUser) return;
+    const isMentor = swap.mentorId === currentUser.id;
+    setPreCall({
+      open: true,
+      target: otherUser,
+      mentor: isMentor ? currentUser : otherUser,
+      student: isMentor ? otherUser : currentUser,
+    });
+  };
+
+  const handleAcceptIncoming = async (call) => {
+    setIncomingCall(null);
+    try {
+      await updateCallRequest({ id: call.id, status: "accepted" });
+      router.push(
+        `/call/${encodeURIComponent(call.roomId)}?role=receiver&callId=${encodeURIComponent(
+          call.id
+        )}`
+      );
+    } catch {
+      showToast(t.call.callError, "amber");
+    }
+  };
+
+  const handleRejectIncoming = async (call) => {
+    setIncomingCall(null);
+    try {
+      await updateCallRequest({ id: call.id, status: "rejected" });
+    } catch {
+      // ignore
+    }
+    showToast(t.call.rejected, "amber");
+  };
+
+  const handleOutgoingAccepted = useCallback(
+    (call) => {
+      setOutgoingCall(null);
+      router.push(
+        `/call/${encodeURIComponent(call.roomId)}?role=caller&callId=${encodeURIComponent(
+          call.id
+        )}`
+      );
+    },
+    [router]
+  );
+
+  const handleOutgoingFailed = useCallback(
+    (reason) => {
+      setOutgoingCall(null);
+      if (reason === "rejected") showToast(t.call.rejected, "amber");
+      else if (reason === "timeout") showToast(t.call.cancelled, "amber");
+    },
+    [showToast, t.call.rejected, t.call.cancelled]
+  );
 
   const pendingSwapsCount = useMemo(() => {
     if (!currentUser) return 0;
@@ -241,6 +477,23 @@ export default function EduSwapApp() {
     showToast(t.toasts.profileSaved);
   };
 
+  const handleAccountDeleted = (deletedUserId) => {
+    setUsers((prev) => prev.filter((u) => u.id !== deletedUserId));
+    setSwaps((prev) =>
+      prev.filter(
+        (s) => s.studentId !== deletedUserId && s.mentorId !== deletedUserId
+      )
+    );
+    setCurrentUserId(null);
+    setOnboardingUser(null);
+    setProfileOpen(false);
+    setIncomingCall(null);
+    setOutgoingCall(null);
+    setPreCall({ open: false, target: null, mentor: null, student: null });
+    if (activeTab === "swaps") setActiveTab("feed");
+    showToast(t.toasts.accountDeleted, "cyan");
+  };
+
   const handleSwapCreated = (newSwap) => {
     setSwaps((prev) => [newSwap, ...prev]);
     showToast(t.toasts.swapSent);
@@ -279,13 +532,14 @@ export default function EduSwapApp() {
 
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl dark:border-white/10 dark:bg-[#09090b]/80">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6">
           {/* Logo */}
           <div className="flex items-center gap-3">
+            <span className="sr-only">EduSwap</span>
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white shadow-lg shadow-emerald-500/25">
               <GraduationCap className="h-5 w-5" />
             </div>
-            <div>
+            <div className="hidden sm:block">
               <div className="flex items-center gap-2">
                 <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
                   Edu<span className="text-emerald-500">Swap</span>
@@ -349,11 +603,23 @@ export default function EduSwapApp() {
             {currentUser?.role === "admin" && (
               <Link
                 href="/admin"
+                aria-label={t.nav.admin}
+                title={t.nav.admin}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-3 py-2 text-xs font-bold text-indigo-600 transition hover:bg-indigo-500/25 dark:text-indigo-300"
               >
                 <Shield className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{t.nav.admin}</span>
               </Link>
+            )}
+
+            {currentUser && (
+              <NotificationsBell
+                notifications={notifications}
+                unread={unreadCount}
+                onOpen={handleNotificationOpen}
+                onMarkAll={handleMarkAllNotifications}
+                onClear={handleClearNotifications}
+              />
             )}
 
             {/* UZ | RU Switcher */}
@@ -704,16 +970,23 @@ export default function EduSwapApp() {
                           </div>
                         </div>
 
-                        {/* CTA Button */}
-                        <div className="mt-4 border-t border-slate-200/80 pt-3.5 dark:border-white/10">
+                        {/* CTA Buttons */}
+                        <div className="mt-4 flex flex-col gap-2 border-t border-slate-200/80 pt-3.5 dark:border-white/10 sm:flex-row">
                           <button
                             onClick={() =>
                               requireAuth(() => setRequestMentor(mentor))
                             }
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-500/15 transition hover:brightness-110"
+                            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-500/15 transition hover:brightness-110"
                           >
                             <Send className="h-3.5 w-3.5" />
                             {t.feed.askHelpBtn}
+                          </button>
+                          <button
+                            onClick={() => requireAuth(() => startMentorCall(mentor))}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2.5 text-xs font-bold text-cyan-700 transition hover:bg-cyan-500/20 dark:text-cyan-300"
+                          >
+                            <Video className="h-3.5 w-3.5" />
+                            {t.call.videoCallBtn}
                           </button>
                         </div>
                       </article>
@@ -748,6 +1021,9 @@ export default function EduSwapApp() {
                 setCompleteState({ open: true, swap, mentor })
               )
             }
+            onStartCall={(swap, otherUser) =>
+              requireAuth(() => startSwapCall(swap, otherUser))
+            }
             onRequireAuth={() => setAuthOpen(true)}
           />
         )}
@@ -781,6 +1057,7 @@ export default function EduSwapApp() {
         onClose={() => setProfileOpen(false)}
         user={currentUser}
         onUpdated={handleProfileUpdated}
+        onDeleted={handleAccountDeleted}
       />
 
       <CreateOfferModal
@@ -817,6 +1094,35 @@ export default function EduSwapApp() {
         currentUser={currentUser}
         otherUser={chatState.otherUser}
       />
+
+      <PreCallModal
+        isOpen={preCall.open}
+        onClose={() =>
+          setPreCall({ open: false, target: null, mentor: null, student: null })
+        }
+        targetUser={preCall.target}
+        currentUser={currentUser}
+        mentorUser={preCall.mentor}
+        studentUser={preCall.student}
+        onCallCreated={(call) => setOutgoingCall(call)}
+      />
+
+      {incomingCall && (
+        <IncomingCallModal
+          call={incomingCall}
+          onAccept={handleAcceptIncoming}
+          onReject={handleRejectIncoming}
+        />
+      )}
+
+      {outgoingCall && (
+        <OutgoingCallModal
+          call={outgoingCall}
+          onAccepted={handleOutgoingAccepted}
+          onFailed={handleOutgoingFailed}
+          onCancel={() => setOutgoingCall(null)}
+        />
+      )}
 
       {/* Toast Notification */}
       {toast && (

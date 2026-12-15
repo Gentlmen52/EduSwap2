@@ -8,7 +8,7 @@ import { updateUser } from "@/lib/clientDb";
 
 export default function GoogleOnboardingModal({ isOpen, user, onComplete }) {
   const { lang, t } = useLanguage();
-  const [grade, setGrade] = useState(user?.grade || GRADES[2]);
+  const [grade, setGrade] = useState(user?.grade || '10-"A"');
   const [teachSkills, setTeachSkills] = useState(user?.teachSkills || []);
   const [learnSkills, setLearnSkills] = useState(user?.learnSkills || []);
   const [loading, setLoading] = useState(false);

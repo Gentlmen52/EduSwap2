@@ -14,13 +14,10 @@ import {
   Lock,
   Eye,
   EyeOff,
-  Shield,
-  UserCheck,
-  FlaskConical,
 } from "lucide-react";
 import { SUBJECTS, GRADES, translateSubject } from "@/lib/constants";
 import { useLanguage } from "@/context/LanguageContext";
-import { login, register, testLogin, googleLogin } from "@/lib/clientDb";
+import { login, register, googleLogin } from "@/lib/clientDb";
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
@@ -85,7 +82,6 @@ function GoogleLogo() {
 export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const { lang, t } = useLanguage();
   const [tab, setTab] = useState("login"); // 'login' | 'register'
-  const [testModalOpen, setTestModalOpen] = useState(false);
 
   // Login fields (supports email or Login e.g. KBexruz)
   const [identifier, setIdentifier] = useState("");
@@ -98,7 +94,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [grade, setGrade] = useState(GRADES[2]);
+  const [grade, setGrade] = useState('10-"A"');
   const [bio, setBio] = useState("");
   const [teachSkills, setTeachSkills] = useState([]);
   const [learnSkills, setLearnSkills] = useState([]);
@@ -125,24 +121,12 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   };
 
   // Real Google OAuth 2.0 sign-in via Google Identity Services.
-  // Falls back to the local demo Google account when no OAuth Client ID is
-  // configured, so the demo keeps working without Google Cloud credentials.
+  // A real OAuth Client ID is required: there is no demo account fallback.
   const handleGoogleSignIn = async () => {
     setError("");
 
     if (!GOOGLE_CLIENT_ID) {
-      try {
-        const user = googleLogin({
-          email: "google.demo@eduswap.uz",
-          firstName: "Google",
-          lastName: "Demo",
-          name: "Google Demo",
-        });
-        onAuthSuccess(user, "login");
-        onClose();
-      } catch (err) {
-        setError(err?.message || t.auth.googleError);
-      }
+      setError(t.auth.googleNotConfigured);
       return;
     }
 
@@ -248,21 +232,6 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       onClose();
     } catch (err) {
       setError(err?.message || "Ro'yxatdan o'tishda xatolik yuz berdi");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleTestLogin = async (testType) => {
-    setError("");
-    setLoading(true);
-    try {
-      const user = testLogin(testType);
-      setTestModalOpen(false);
-      onAuthSuccess(user, "login");
-      onClose();
-    } catch (err) {
-      setError(err?.message || "Sinov rejimida xatolik");
     } finally {
       setLoading(false);
     }
@@ -436,11 +405,13 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-zinc-300">
-                        {t.auth.lastNameLabel} *
+                        {t.auth.lastNameLabel}{" "}
+                        <span className="text-[11px] font-normal text-slate-400 dark:text-zinc-500">
+                          ({t.profile.optional})
+                        </span>
                       </label>
                       <input
                         type="text"
-                        required
                         value={lastName}
                         onChange={(e) => setLastName(e.target.value)}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-white"
@@ -595,7 +566,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
             </div>
           </div>
 
-          {/* Footer with Guest Continue + Compact "Test" Button */}
+          {/* Footer with Guest Continue */}
           <div className="flex items-center justify-between border-t border-slate-200 px-6 py-3 dark:border-white/10">
             <button
               type="button"
@@ -604,97 +575,12 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
             >
               {t.auth.guestContinue}
             </button>
-
-            <button
-              type="button"
-              onClick={() => setTestModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
-            >
-              <FlaskConical className="h-3.5 w-3.5" />
-              {t.auth.testBtn}
-            </button>
+            <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+              {t.auth.secureNote}
+            </span>
           </div>
         </div>
       </div>
-
-      {/* Dedicated Test Mode Modal */}
-      {testModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="glass-card animate-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-amber-500/30 p-6 shadow-2xl">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
-                  <FlaskConical className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    {t.testModal.title}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    {t.testModal.subtitle}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setTestModalOpen(false)}
-                aria-label={t.common.close}
-                title={t.common.close}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-5 space-y-3">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleTestLogin("user")}
-                className="flex w-full items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-left transition hover:bg-emerald-500/20 disabled:opacity-50"
-              >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white">
-                  <UserCheck className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">
-                    {t.testModal.demoUserTitle}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-300">
-                    {t.testModal.demoUserDesc}
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleTestLogin("admin")}
-                className="flex w-full items-center gap-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3.5 text-left transition hover:bg-indigo-500/20 disabled:opacity-50"
-              >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500 text-white">
-                  <Shield className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">
-                    {t.testModal.demoAdminTitle}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-indigo-700 dark:text-indigo-300">
-                    {t.testModal.demoAdminDesc}
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setTestModalOpen(false)}
-              className="mt-4 w-full rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-zinc-400 dark:hover:bg-white/5"
-            >
-              {t.testModal.closeBtn}
-            </button>
-          </div>
-        </div>
-      )}
     </>
   );
 }

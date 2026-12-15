@@ -39,7 +39,6 @@ export function translateSubject(subject, lang = "uz") {
 export const GRADES = [
   '8-"A"',
   '8-"B"',
-  '9-"A"',
   '9-"B"',
   '9-"V"',
   '10-"A"',

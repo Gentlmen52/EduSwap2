@@ -52,6 +52,17 @@
   }
 }
 
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes xpFloat {
   0% {
     opacity: 0;
@@ -77,6 +88,10 @@
 
 .animate-fade-in {
   animation: fadeIn 0.28s ease-out forwards;
+}
+
+.animate-slide-down {
+  animation: slideDown 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-xp-float {

@@ -18,6 +18,7 @@ import {
   UserCog,
   Calendar,
   X,
+  MinusCircle,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -393,11 +394,24 @@ export default function AdminPage() {
                             {u.banned ? t.admin.banned : t.admin.active}
                           </span>
                         </td>
-                        <td className="px-4 py-3.5 font-extrabold text-amber-600 dark:text-amber-300">
+                        <td className="px-4 py-3.5 font-extrabold whitespace-nowrap text-amber-600 dark:text-amber-300">
                           {u.xp} XP
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              disabled={busyId === u.id || (u.xp || 0) <= 0}
+                              onClick={() =>
+                                handleUserAction(u.id, "bonusXp", {
+                                  xpAmount: -50,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 font-semibold text-rose-600 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-rose-300"
+                            >
+                              <MinusCircle className="h-3 w-3" />
+                              {t.admin.minusXpBtn}
+                            </button>
+
                             <button
                               disabled={busyId === u.id}
                               onClick={() =>

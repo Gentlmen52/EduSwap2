@@ -12,6 +12,7 @@ import {
   ArrowDownLeft,
   Calendar,
   LogIn,
+  Video,
 } from "lucide-react";
 import { AVATAR_COLORS, getInitials, translateSubject } from "@/lib/constants";
 import { useLanguage } from "@/context/LanguageContext";
@@ -24,6 +25,7 @@ export default function MySwapsView({
   onStatusChange,
   onOpenChat,
   onOpenComplete,
+  onStartCall,
   onRequireAuth,
 }) {
   const { lang, t } = useLanguage();
@@ -282,6 +284,16 @@ export default function MySwapsView({
                       >
                         <Award className="h-3.5 w-3.5" />
                         {t.swaps.completeBtn}
+                      </button>
+                    )}
+
+                    {swap.status === "accepted" && onStartCall && (
+                      <button
+                        onClick={() => onStartCall(swap, otherUser)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        {t.call.videoCallBtn}
                       </button>
                     )}
                   </div>
