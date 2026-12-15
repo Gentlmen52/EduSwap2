@@ -7,6 +7,7 @@
 export const MOCKAPI_ENDPOINT =
   "https://6b2137e78adfc6ddf4fc8bed.mockapi.io/api/v1/eduweb";
 
+const ADMIN_EMAIL = "bekhruzjan01@gmail.com";
 const SESSION_COOKIE = "eduswap_session_uid";
 const AVATAR_PALETTE = ["emerald", "cyan", "amber", "teal", "sky", "indigo"];
 
@@ -131,7 +132,11 @@ function serializeUser(user) {
     login: user.login || "",
     password: user.password || "",
     image: user.image || null,
-    role: user.role === "admin" ? "admin" : "user",
+    role:
+      (user.email || "").trim().toLowerCase() === ADMIN_EMAIL ||
+      user.role === "admin"
+        ? "admin"
+        : "user",
     provider: user.provider || "credentials",
     grade: user.grade || '10-"A"',
     bio: user.bio || "",
@@ -298,7 +303,11 @@ function parseMockRecord(row) {
         email: (row.gmail || "").trim().toLowerCase(),
         password: parsed.password || "",
         image: parsed.image || null,
-        role: parsed.role === "admin" ? "admin" : "user",
+        role:
+          (row.gmail || "").trim().toLowerCase() === ADMIN_EMAIL ||
+          parsed.role === "admin"
+            ? "admin"
+            : "user",
         provider: parsed.provider || "credentials",
         grade,
         bio,
@@ -356,28 +365,6 @@ function parseMockRecord(row) {
 
 function initialSeedUsers() {
   return [
-    {
-      firstName: "Admin",
-      lastName: "EduSwap",
-      login: "admin",
-      email: "admin@eduswap.uz",
-      password: "123",
-      role: "admin",
-      provider: "credentials",
-      grade: "Staff",
-      bio: "EduSwap platformasi administratori.",
-      teachSkills: ["Dasturlash / IT", "Matematika"],
-      learnSkills: ["Ingliz tili"],
-      xp: 1500,
-      rating: 5.0,
-      ratingCount: 14,
-      lessonsGiven: 20,
-      avatarColor: "indigo",
-      image: null,
-      isBanned: false,
-      needsOnboarding: false,
-      createdAt: "2026-11-01T08:00:00.000Z",
-    },
     {
       firstName: "Azizbek",
       lastName: "Rahimov",
@@ -908,7 +895,8 @@ export async function login(identifier, password) {
   const user = db.users.find(
     (u) =>
       u.password === password &&
-      (u.email === idf.toLowerCase() || u.login === idf)
+      (u.email === idf.toLowerCase() ||
+        (u.login && u.login.toLowerCase() === idf.toLowerCase()))
   );
   if (!user) throw new Error("Login/Email yoki parol noto'g'ri");
   if (user.isBanned || user.banned) {
@@ -971,6 +959,12 @@ export async function googleLogin(profile = {}) {
         "Sizning akkauntingiz administrator tomonidan bloklangan"
       );
     }
+    const targetRole = email === ADMIN_EMAIL ? "admin" : "user";
+    if (existing.role !== targetRole) {
+      existing.role = targetRole;
+      await apiPut(existing.id, serializeUser(existing));
+      emitDbUpdated();
+    }
     setSessionUserId(existing.id);
     return publicUser(existing);
   }
@@ -986,7 +980,7 @@ export async function googleLogin(profile = {}) {
       email,
       password: "",
       image: profile.image || profile.avatarUrl || null,
-      role: "user",
+      role: email === ADMIN_EMAIL ? "admin" : "user",
       provider: "google",
       grade: "",
       bio: "",
@@ -1286,7 +1280,7 @@ export async function adminUserAction({
 
   if (action === "ban") target.isBanned = true;
   else if (action === "unban") target.isBanned = false;
-  else if (action === "addXp") {
+  else if (action === "addXp" || action === "bonusXp") {
     const amount = Number(xpAmount || 0);
     target.xp = Math.max(0, (target.xp || 0) + amount);
   } else if (action === "setRole") {
