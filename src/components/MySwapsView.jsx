@@ -90,7 +90,7 @@ export default function MySwapsView({
   const handleAction = async (swapId, status) => {
     setUpdatingId(swapId);
     try {
-      const data = updateSwap(swapId, { status });
+      const data = await updateSwap(swapId, { status });
       onStatusChange(data);
     } catch (err) {
       console.error("Swap status update error:", err);

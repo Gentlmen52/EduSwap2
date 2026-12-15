@@ -175,7 +175,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
 
       const fullName = (profile.name || "").trim();
       const nameParts = fullName.split(/\s+/).filter(Boolean);
-      const user = googleLogin({
+      const user = await googleLogin({
         email: profile.email,
         firstName: profile.given_name || nameParts[0] || "Google",
         lastName:
@@ -203,7 +203,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
     setError("");
     setLoading(true);
     try {
-      const user = login(identifier, loginPassword);
+      const user = await login(identifier, loginPassword);
       onAuthSuccess(user, "login");
       onClose();
     } catch (err) {
@@ -218,7 +218,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
     setError("");
     setLoading(true);
     try {
-      const user = register({
+      const user = await register({
         email: regEmail,
         password: regPassword,
         firstName,

@@ -37,7 +37,7 @@ export default function GoogleOnboardingModal({ isOpen, user, onComplete }) {
     setLoading(true);
     setError("");
     try {
-      const updated = updateUser(user.id, {
+      const updated = await updateUser(user.id, {
         grade,
         teachSkills,
         learnSkills,

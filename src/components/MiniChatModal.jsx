@@ -19,12 +19,13 @@ export default function MiniChatModal({
   const [sending, setSending] = useState(false);
   const bottomRef = useRef(null);
 
-  const refreshMessages = useCallback(() => {
+  const refreshMessages = useCallback(async () => {
     if (!swap?.id) return;
     try {
-      setMessages(listMessages(swap.id));
-    } catch {
-      // ignore read errors
+      const list = await listMessages(swap.id);
+      setMessages(list);
+    } catch (err) {
+      console.error("Load messages error:", err);
     }
   }, [swap?.id]);
 
@@ -32,19 +33,12 @@ export default function MiniChatModal({
     if (!isOpen || !swap?.id) return;
     refreshMessages();
 
-    // Refresh when this tab writes to localStorage, or another tab does.
     const onDbUpdated = () => refreshMessages();
-    const onStorage = (event) => {
-      if (!event.key || event.key === "eduswap_client_db_v1") refreshMessages();
-    };
     window.addEventListener("eduswap-db-updated", onDbUpdated);
-    window.addEventListener("storage", onStorage);
 
-    // Light polling keeps multi-tab chats in sync without a server.
-    const timer = setInterval(refreshMessages, 2500);
+    const timer = setInterval(refreshMessages, 4000);
     return () => {
       window.removeEventListener("eduswap-db-updated", onDbUpdated);
-      window.removeEventListener("storage", onStorage);
       clearInterval(timer);
     };
   }, [isOpen, swap?.id, refreshMessages]);
@@ -61,13 +55,14 @@ export default function MiniChatModal({
     if (!trimmed || sending) return;
     setSending(true);
     try {
-      createMessage({
+      await createMessage({
         swapId: swap.id,
         senderId: currentUser.id,
         senderName: `${currentUser.firstName || ""} ${currentUser.lastName || ""}`.trim(),
         text: trimmed,
       });
-      setMessages(listMessages(swap.id));
+      const updatedMessages = await listMessages(swap.id);
+      setMessages(updatedMessages);
       setText("");
     } catch (err) {
       console.error("Send message error:", err);

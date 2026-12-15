@@ -53,7 +53,7 @@ export default function CreateOfferModal({
     setLoading(true);
     setError("");
     try {
-      const user = updateUser(currentUser.id, {
+      const user = await updateUser(currentUser.id, {
         grade,
         bio,
         teachSkills,

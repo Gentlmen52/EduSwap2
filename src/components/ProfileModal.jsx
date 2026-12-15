@@ -213,19 +213,23 @@ export default function ProfileModal({
     setEditing(false);
   };
 
-  const applyAvatarChange = (nextUrl) => {
+  const applyAvatarChange = async (nextUrl) => {
     if (editing) {
       setDraftAvatarUrl(nextUrl);
       setAvatarPickerOpen(false);
       return;
     }
+    setAvatarLoading(true);
     try {
-      const updated = updateUser(user.id, { image: nextUrl });
+      const updated = await updateUser(user.id, { image: nextUrl });
       setDraftAvatarUrl(nextUrl);
       setAvatarPickerOpen(false);
       if (updated && typeof onUpdated === "function") onUpdated(updated);
     } catch (err) {
+      console.error("Avatar update error:", err);
       setAvatarError(err?.message || t.profile.saveError);
+    } finally {
+      setAvatarLoading(false);
     }
   };
 
@@ -273,7 +277,7 @@ export default function ProfileModal({
     }
   };
 
-  const handleSave = (event) => {
+  const handleSave = async (event) => {
     event.preventDefault();
     if (!draftFirst.trim()) {
       setError(t.profile.requiredError);
@@ -282,7 +286,7 @@ export default function ProfileModal({
     setSaving(true);
     setError("");
     try {
-      const updated = updateUser(user.id, {
+      const updated = await updateUser(user.id, {
         firstName: draftFirst,
         lastName: draftLast,
         bio: draftBio,
@@ -291,20 +295,22 @@ export default function ProfileModal({
       setEditing(false);
       if (updated && typeof onUpdated === "function") onUpdated(updated);
     } catch (err) {
+      console.error("Profile update error:", err);
       setError(err?.message || t.profile.saveError);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteAccount = () => {
+  const handleDeleteAccount = async () => {
     setDeleting(true);
     setDeleteError("");
     try {
-      deleteUser(user.id);
+      await deleteUser(user.id);
       setConfirmDeleteOpen(false);
       if (typeof onDeleted === "function") onDeleted(user.id);
     } catch (err) {
+      console.error("Delete account error:", err);
       setDeleteError(err?.message || t.profile.deleteError);
       setDeleting(false);
     }

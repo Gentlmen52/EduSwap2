@@ -59,7 +59,7 @@ export default function SwapRequestModal({
     setError("");
     setLoading(true);
     try {
-      const swap = createSwap({
+      const swap = await createSwap({
         studentId: currentUser.id,
         mentorId: mentor.id,
         subject,

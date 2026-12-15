@@ -1,473 +1,621 @@
-import { AVATAR_COLORS } from "@/lib/constants";
+"use client";
 
-// Fully client-side data layer. Replaces the old MongoDB/Mongoose API routes
-// (/api/users, /api/swaps, /api/messages, /api/custom-auth, /api/admin) with a
-// localStorage-backed store seeded from the former server seed data.
-//
-// Keys kept stable so an existing signed-in browser keeps its session:
-//   DB_KEY      -> { users, swaps, messages } (users keep their password here;
-//                  it is stripped by publicUser() before reaching the UI)
-//   SESSION_KEY -> current user id (legacy key used before this rewrite)
+// MockAPI-backed store for EduSwap.
+// All data is persisted remotely at MockAPI using the { id, gmail, names, sms } schema.
+// No localStorage is used for application data.
 
-export const DB_KEY = "eduswap_client_db_v1";
-export const SESSION_KEY = "eduswap_current_user_id";
+export const MOCKAPI_ENDPOINT =
+  "https://6b2137e78adfc6ddf4fc8bed.mockapi.io/api/v1/eduweb";
 
-function seedData() {
-  return {
-    users: [
-      {
-        id: "u_kbexruz",
-        login: "KBexruz",
-        name: "Bexruz K.",
-        firstName: "Bexruz",
-        lastName: "K.",
-        email: "kbexruz@eduswap.uz",
-        password: "12345678",
-        role: "admin",
-        provider: "credentials",
-        grade: "Admin",
-        bio: "EduSwap Super Admin. Platforma va maktab bilim almashish tizimi boshqaruvchisi.",
-        teachSkills: ["Dasturlash / IT", "Matematika"],
-        learnSkills: ["Ingliz tili"],
-        xp: 1500,
-        rating: 5.0,
-        ratingCount: 18,
-        lessonsGiven: 22,
-        avatarColor: "indigo",
-        image: null,
-        isBanned: false,
-        needsOnboarding: false,
-        createdAt: "2026-11-01T08:00:00.000Z",
-      },
-      {
-        id: "u_demo_user",
-        login: "azizbek_demo",
-        name: "Azizbek Rahimov",
-        firstName: "Azizbek",
-        lastName: "Rahimov",
-        email: "azizbek.demo@eduswap.uz",
-        password: "demo123",
-        role: "user",
-        provider: "credentials",
-        grade: '10-"A"',
-        bio: "Matematika va IT fanlariga qiziqaman. Ingliz tilini kuchaytirish uchun mentor izlayapman.",
-        teachSkills: ["Matematika", "Dasturlash / IT"],
-        learnSkills: ["Ingliz tili", "Fizika"],
-        xp: 250,
-        rating: 4.9,
-        ratingCount: 4,
-        lessonsGiven: 4,
-        avatarColor: "emerald",
-        image: null,
-        isBanned: false,
-        needsOnboarding: false,
-        createdAt: "2026-11-10T08:30:00.000Z",
-      },
-      {
-        id: "u1",
-        name: "Madina Rustamova",
-        firstName: "Madina",
-        lastName: "Rustamova",
-        email: "madina@eduswap.uz",
-        password: "123456",
-        role: "user",
-        provider: "credentials",
-        grade: '10-"B"',
-        bio: "IELTS 7.5 sohibasi. Ingliz tili grammatikasi va Speaking bo'yicha yordam bera olaman.",
-        teachSkills: ["Ingliz tili", "Tarix"],
-        learnSkills: ["Matematika", "Dasturlash / IT"],
-        xp: 740,
-        rating: 4.8,
-        ratingCount: 11,
-        lessonsGiven: 12,
-        avatarColor: "cyan",
-        image: null,
-        isBanned: false,
-        needsOnboarding: false,
-        createdAt: "2026-11-12T09:15:00.000Z",
-      },
-      {
-        id: "u2",
-        name: "Jasur Toshmatov",
-        firstName: "Jasur",
-        lastName: "Toshmatov",
-        email: "jasur@eduswap.uz",
-        password: "123456",
-        role: "user",
-        provider: "credentials",
-        grade: '11-"B"',
-        bio: "Fizika va Kimyo fanlaridan laboratoriya hamda test masalalarini birga yechamiz.",
-        teachSkills: ["Fizika", "Kimyo"],
-        learnSkills: ["Dasturlash / IT", "Ingliz tili"],
-        xp: 560,
-        rating: 4.7,
-        ratingCount: 8,
-        lessonsGiven: 9,
-        avatarColor: "amber",
-        image: null,
-        isBanned: false,
-        needsOnboarding: false,
-        createdAt: "2026-11-15T11:00:00.000Z",
-      },
-      {
-        id: "u3",
-        name: "Timur Sokolov",
-        firstName: "Timur",
-        lastName: "Sokolov",
-        email: "timur@eduswap.uz",
-        password: "123456",
-        role: "user",
-        provider: "credentials",
-        grade: '10-"A"',
-        bio: "Помогаю с физикой, математикой и подготовкой к олимпиадам. Изучаю веб-разработку.",
-        teachSkills: ["Fizika", "Matematika"],
-        learnSkills: ["Dasturlash / IT", "Ingliz tili"],
-        xp: 410,
-        rating: 4.8,
-        ratingCount: 6,
-        lessonsGiven: 6,
-        avatarColor: "sky",
-        image: null,
-        isBanned: false,
-        needsOnboarding: false,
-        createdAt: "2026-11-20T10:45:00.000Z",
-      },
-      {
-        id: "u4",
-        name: "Sevinch Alimova",
-        firstName: "Sevinch",
-        lastName: "Alimova",
-        email: "sevinch@eduswap.uz",
-        password: "123456",
-        role: "user",
-        provider: "credentials",
-        grade: '9-"B"',
-        bio: "Frontend va Web dizayn asoslarini o'rgataman. Kimyo fanidan tayyorlanmoqchiman.",
-        teachSkills: ["Dasturlash / IT", "Ingliz tili"],
-        learnSkills: ["Kimyo", "Matematika"],
-        xp: 350,
-        rating: 4.9,
-        ratingCount: 5,
-        lessonsGiven: 5,
-        avatarColor: "teal",
-        image: null,
-        isBanned: false,
-        needsOnboarding: false,
-        createdAt: "2026-11-18T14:20:00.000Z",
-      },
-    ],
-    swaps: [
-      {
-        id: "sw1",
-        studentId: "u_demo_user",
-        mentorId: "u1",
-        subject: "Ingliz tili",
-        topic: "Conditionals (If clauses) va Speaking mashqi",
-        timeAndPlace: "Katta tanaffusda, 204-xona",
-        note: "Mixed conditionals mavzusida qiynalyapman.",
-        status: "accepted",
-        rating: null,
-        review: null,
-        xpAwarded: 0,
-        createdAt: "2026-12-02T09:00:00.000Z",
-        updatedAt: "2026-12-02T10:15:00.000Z",
-      },
-      {
-        id: "sw2",
-        studentId: "u4",
-        mentorId: "u2",
-        subject: "Kimyo",
-        topic: "Oksidlanish-qaytarilish reaksiyalari",
-        timeAndPlace: "3-tanaffus, Kimyo kabineti",
-        note: "Elektron balans usulini ko'rsatib bera olasizmi?",
-        status: "completed",
-        rating: 5,
-        review: "Juda zo'r va tushunarli tushuntirdi!",
-        xpAwarded: 50,
-        createdAt: "2026-12-01T11:20:00.000Z",
-        updatedAt: "2026-12-01T15:00:00.000Z",
-      },
-      {
-        id: "sw3",
-        studentId: "u3",
-        mentorId: "u4",
-        subject: "Dasturlash / IT",
-        topic: "React и основы Tailwind CSS",
-        timeAndPlace: "После уроков, кабинет информатики (15:00)",
-        note: "Хочу научиться верстать карточки и адаптивные сетки.",
-        status: "accepted",
-        rating: null,
-        review: null,
-        xpAwarded: 0,
-        createdAt: "2026-12-02T12:00:00.000Z",
-        updatedAt: "2026-12-02T13:00:00.000Z",
-      },
-    ],
-    messages: [
-      {
-        id: "m1",
-        swapId: "sw1",
-        senderId: "u_demo_user",
-        senderName: "Azizbek Rahimov",
-        text: "Salom Madina! Katta tanaffusda 204-xonada ko'rishsak bo'ladimi?",
-        createdAt: "2026-12-02T10:16:00.000Z",
-      },
-      {
-        id: "m2",
-        swapId: "sw1",
-        senderId: "u1",
-        senderName: "Madina Rustamova",
-        text: "Salom Azizbek! Ha albatta, men daftar va misollarni olib boraman.",
-        createdAt: "2026-12-02T10:18:00.000Z",
-      },
-      {
-        id: "m3",
-        swapId: "sw3",
-        senderId: "u3",
-        senderName: "Timur Sokolov",
-        text: "Привет Севинч! В 15:00 в кабинете информатики удобно?",
-        createdAt: "2026-12-02T13:05:00.000Z",
-      },
-    ],
-    notifications: [],
-  };
+const SESSION_COOKIE = "eduswap_session_uid";
+const AVATAR_PALETTE = ["emerald", "cyan", "amber", "teal", "sky", "indigo"];
+
+function isClient() {
+  return typeof window !== "undefined";
 }
 
-const isClient = () => typeof window !== "undefined";
+function randomAvatarColor() {
+  return AVATAR_PALETTE[Math.floor(Math.random() * AVATAR_PALETTE.length)];
+}
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function uid(prefix = "id") {
-  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function normalizeDb(parsed) {
-  return {
-    users: Array.isArray(parsed?.users) ? parsed.users : [],
-    swaps: Array.isArray(parsed?.swaps) ? parsed.swaps : [],
-    messages: Array.isArray(parsed?.messages) ? parsed.messages : [],
-    notifications: Array.isArray(parsed?.notifications) ? parsed.notifications : [],
-  };
-}
-
-// One-time cleanup for browsers that still hold the former Test Mode seeds.
-// Removes the old demo admin and all of its dependent rows, and strips the
-// test-account markers from remaining users. Returns true when it changed data.
-function migrateLegacyTestData(db) {
-  let changed = false;
-  const removedIds = new Set();
-
-  db.users = db.users.filter((u) => {
-    const email = (u.email || "").toLowerCase();
-    const isDemoAdmin =
-      u.id === "u_demo_admin" ||
-      (u.provider === "test" && email === "admin@eduswap.uz");
-    // Accounts created by the removed "Demo Google" fallback. Real Google
-    // accounts keep their own Google email/ID and are left untouched.
-    const isDemoGoogle =
-      u.id === "u_mxkeijhewsbe3k" ||
-      email === "google.demo@eduswap.uz";
-    if (isDemoAdmin || isDemoGoogle) {
-      removedIds.add(u.id);
-      changed = true;
-      return false;
-    }
-    return true;
-  });
-
-  db.users.forEach((u) => {
-    if (u.provider === "test") {
-      u.provider = "credentials";
-      changed = true;
-    }
-    if ("isTestAccount" in u) {
-      delete u.isTestAccount;
-      changed = true;
-    }
-    if (typeof u.grade === "string" && /^9\s*-?\s*"?a"?$/i.test(u.grade.trim())) {
-      u.grade = '10-"A"';
-      changed = true;
-    }
-    if (typeof u.bio === "string" && u.bio.includes('9-"A"')) {
-      u.bio = u.bio.replaceAll('9-"A"', '10-"A"');
-      changed = true;
-    }
-  });
-
-  if (removedIds.size > 0) {
-    const beforeSwaps = db.swaps.length;
-    const beforeMessages = db.messages.length;
-    db.swaps = db.swaps.filter(
-      (s) => !removedIds.has(s.studentId) && !removedIds.has(s.mentorId)
-    );
-    db.messages = db.messages.filter(
-      (m) => !removedIds.has(m.senderId) && !removedIds.has(m.userId)
-    );
-    db.notifications = db.notifications.filter(
-      (n) => !removedIds.has(n.userId) && !removedIds.has(n.actorId)
-    );
-    if (
-      beforeSwaps !== db.swaps.length ||
-      beforeMessages !== db.messages.length
-    ) {
-      changed = true;
-    }
-  }
-
-  return changed;
-}
-
-// Seeds on first use and persists the seed, so data survives refresh.
-// Never throws on the server (returns an in-memory seed clone).
-export function loadDb() {
-  if (!isClient()) return seedData();
-  try {
-    const raw = window.localStorage.getItem(DB_KEY);
-    if (!raw) {
-      const seeded = seedData();
-      saveDb(seeded);
-      return clone(seeded);
-    }
-    const db = normalizeDb(JSON.parse(raw));
-    if (migrateLegacyTestData(db)) saveDb(db);
-    return db;
-  } catch {
-    const seeded = seedData();
-    try {
-      saveDb(seeded);
-    } catch {
-      // storage unavailable (private mode / quota) - fall back to memory clone
-    }
-    return clone(seeded);
-  }
-}
-
-export function saveDb(db) {
-  if (!isClient()) return;
-  try {
-    window.localStorage.setItem(DB_KEY, JSON.stringify(normalizeDb(db)));
+function emitDbUpdated() {
+  if (isClient()) {
     window.dispatchEvent(new Event("eduswap-db-updated"));
-  } catch {
-    // storage unavailable - in-memory state in components still works this session
   }
 }
 
-// Runs mutator(db), persists, and returns mutator's result.
-function mutate(mutator) {
-  const db = loadDb();
-  const result = mutator(db);
-  saveDb(db);
-  return result;
-}
+// ---------- Low-level MockAPI HTTP helpers (GET, POST, PUT, DELETE) ----------
 
-// ---------- Notifications (internal helpers) ----------
-
-function pushNotification(db, data) {
-  const notification = {
-    id: uid("ntf"),
-    userId: data.userId,
-    type: data.type || "info",
-    actorId: data.actorId || null,
-    actorName: data.actorName || "",
-    subject: data.subject || "",
-    topic: data.topic || "",
-    amount: typeof data.amount === "number" ? data.amount : null,
-    tab: data.tab || "feed",
-    read: false,
-    createdAt: new Date().toISOString(),
-  };
-  db.notifications.unshift(notification);
-  if (db.notifications.length > 200) db.notifications.length = 200;
-  return notification;
-}
-
-function displayName(user) {
-  if (!user) return "";
-  return `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.name || "";
-}
-
-// ---------- Notifications (public API) ----------
-
-export function listNotifications(userId) {
-  if (!userId) return [];
-  return loadDb()
-    .notifications.filter((n) => n.userId === userId)
-    .slice()
-    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
-    .map((n) => clone(n));
-}
-
-export const getNotifications = listNotifications;
-
-export function getUnreadNotificationCount(userId) {
-  if (!userId) return 0;
-  return loadDb().notifications.filter((n) => n.userId === userId && !n.read)
-    .length;
-}
-
-export function markNotificationRead(id) {
-  if (!id) return { success: false };
-  return mutate((db) => {
-    const n = db.notifications.find((x) => x.id === id);
-    if (n) n.read = true;
-    return { success: Boolean(n) };
-  });
-}
-
-export function markAllNotificationsRead(userId) {
-  if (!userId) return { success: false };
-  return mutate((db) => {
-    db.notifications.forEach((n) => {
-      if (n.userId === userId) n.read = true;
+async function apiGetAll() {
+  try {
+    const res = await fetch(MOCKAPI_ENDPOINT, {
+      method: "GET",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
     });
-    return { success: true };
-  });
+    if (!res.ok) {
+      throw new Error(`MockAPI GET failed with status ${res.status}`);
+    }
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch (err) {
+    console.error("MockAPI GET error:", err);
+    throw err;
+  }
 }
 
-export function deleteNotification(id) {
-  if (!id) return { success: false };
-  return mutate((db) => {
-    db.notifications = db.notifications.filter((n) => n.id !== id);
-    return { success: true };
-  });
+async function apiPost(payload) {
+  const body = {
+    gmail: String(payload.gmail ?? ""),
+    names: String(payload.names ?? ""),
+    sms: String(payload.sms ?? ""),
+  };
+  try {
+    const res = await fetch(MOCKAPI_ENDPOINT, {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      throw new Error(`MockAPI POST failed with status ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error("MockAPI POST error:", err);
+    throw err;
+  }
 }
 
-export function clearNotifications(userId) {
-  if (!userId) return { success: false };
-  return mutate((db) => {
-    db.notifications = db.notifications.filter((n) => n.userId !== userId);
-    return { success: true };
-  });
+async function apiPut(id, payload) {
+  const body = {
+    gmail: String(payload.gmail ?? ""),
+    names: String(payload.names ?? ""),
+    sms: String(payload.sms ?? ""),
+  };
+  try {
+    const res = await fetch(`${MOCKAPI_ENDPOINT}/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      throw new Error(`MockAPI PUT failed with status ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error("MockAPI PUT error:", err);
+    throw err;
+  }
 }
 
-// Adds one notification without touching other data. Used by the call layer.
-export function notifyUser(data = {}) {
-  if (!data.userId) return null;
-  return mutate((db) => {
-    if (!findUser(db, data.userId)) return null;
-    return clone(pushNotification(db, data));
-  });
+async function apiDelete(id) {
+  try {
+    const res = await fetch(`${MOCKAPI_ENDPOINT}/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      throw new Error(`MockAPI DELETE failed with status ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error("MockAPI DELETE error:", err);
+    throw err;
+  }
 }
 
-export function resetClientDb() {
-  if (!isClient()) return seedData();
-  window.localStorage.removeItem(DB_KEY);
-  clearSession();
-  const seeded = seedData();
-  saveDb(seeded);
-  return clone(seeded);
+// ---------- Serialization between EduSwap entities & { id, gmail, names, sms } ----------
+
+function serializeUser(user) {
+  const fullName =
+    `${user.firstName || ""} ${user.lastName || ""}`.trim() ||
+    user.name ||
+    user.email ||
+    "User";
+  const payload = {
+    __kind: "user",
+    firstName: user.firstName || "",
+    lastName: user.lastName || "",
+    login: user.login || "",
+    password: user.password || "",
+    image: user.image || null,
+    role: user.role === "admin" ? "admin" : "user",
+    provider: user.provider || "credentials",
+    grade: user.grade || '10-"A"',
+    bio: user.bio || "",
+    teachSkills: Array.isArray(user.teachSkills) ? user.teachSkills : [],
+    learnSkills: Array.isArray(user.learnSkills) ? user.learnSkills : [],
+    xp: typeof user.xp === "number" ? user.xp : 100,
+    rating: typeof user.rating === "number" ? user.rating : 5.0,
+    ratingCount: typeof user.ratingCount === "number" ? user.ratingCount : 0,
+    lessonsGiven: typeof user.lessonsGiven === "number" ? user.lessonsGiven : 0,
+    avatarColor: user.avatarColor || randomAvatarColor(),
+    isBanned: Boolean(user.isBanned || user.banned),
+    needsOnboarding: Boolean(user.needsOnboarding),
+    createdAt: user.createdAt || new Date().toISOString(),
+  };
+  return {
+    gmail: (user.email || "").trim().toLowerCase(),
+    names: fullName,
+    sms: JSON.stringify(payload),
+  };
 }
 
-export const ensureClientDb = loadDb;
+function serializeSwap(swap) {
+  const payload = {
+    __kind: "swap",
+    studentId: swap.studentId,
+    mentorId: swap.mentorId,
+    subject: swap.subject || "",
+    topic: swap.topic || "",
+    timeAndPlace: swap.timeAndPlace || "",
+    note: swap.note || "",
+    status: swap.status || "pending",
+    rating: swap.rating ?? null,
+    feedback: swap.feedback || "",
+    createdAt: swap.createdAt || new Date().toISOString(),
+  };
+  return {
+    gmail: `swap:${swap.studentId}->${swap.mentorId}`,
+    names: `${swap.subject || "Lesson"}: ${swap.topic || ""}`.trim(),
+    sms: JSON.stringify(payload),
+  };
+}
 
-// ---------- Serializers (same public shape the old API returned) ----------
+function serializeMessage(msg) {
+  const payload = {
+    __kind: "message",
+    swapId: msg.swapId,
+    senderId: msg.senderId,
+    senderName: msg.senderName || "User",
+    text: msg.text || "",
+    createdAt: msg.createdAt || new Date().toISOString(),
+  };
+  return {
+    gmail: `msg:${msg.swapId}`,
+    names: msg.senderName || "User",
+    sms: JSON.stringify(payload),
+  };
+}
+
+function serializeNotification(notif) {
+  const payload = {
+    __kind: "notification",
+    userId: notif.userId,
+    type: notif.type || "info",
+    title: notif.title || "",
+    body: notif.body || "",
+    swapId: notif.swapId || null,
+    actorId: notif.actorId || null,
+    tab: notif.tab || "swaps",
+    read: Boolean(notif.read),
+    createdAt: notif.createdAt || new Date().toISOString(),
+  };
+  return {
+    gmail: `notif:${notif.userId}`,
+    names: notif.title || "Notification",
+    sms: JSON.stringify(payload),
+  };
+}
+
+function parseMockRecord(row) {
+  if (!row || !row.id) return null;
+  let parsed = null;
+  if (typeof row.sms === "string" && row.sms.trim().startsWith("{")) {
+    try {
+      parsed = JSON.parse(row.sms);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (parsed && parsed.__kind === "swap") {
+    return {
+      kind: "swap",
+      data: {
+        id: String(row.id),
+        studentId: parsed.studentId,
+        mentorId: parsed.mentorId,
+        subject: parsed.subject || "",
+        topic: parsed.topic || "",
+        timeAndPlace: parsed.timeAndPlace || "",
+        note: parsed.note || "",
+        status: parsed.status || "pending",
+        rating: parsed.rating ?? null,
+        feedback: parsed.feedback || "",
+        createdAt: parsed.createdAt || new Date().toISOString(),
+      },
+    };
+  }
+
+  if (parsed && parsed.__kind === "message") {
+    return {
+      kind: "message",
+      data: {
+        id: String(row.id),
+        swapId: parsed.swapId,
+        senderId: parsed.senderId,
+        senderName: parsed.senderName || row.names || "User",
+        text: parsed.text || "",
+        createdAt: parsed.createdAt || new Date().toISOString(),
+      },
+    };
+  }
+
+  if (parsed && parsed.__kind === "notification") {
+    return {
+      kind: "notification",
+      data: {
+        id: String(row.id),
+        userId: parsed.userId,
+        type: parsed.type || "info",
+        title: parsed.title || row.names || "",
+        body: parsed.body || "",
+        swapId: parsed.swapId || null,
+        actorId: parsed.actorId || null,
+        tab: parsed.tab || "swaps",
+        read: Boolean(parsed.read),
+        createdAt: parsed.createdAt || new Date().toISOString(),
+      },
+    };
+  }
+
+  // User record (either serialized JSON with __kind === "user" or raw MockAPI row)
+  if (parsed && parsed.__kind === "user") {
+    const grade =
+      typeof parsed.grade === "string" &&
+      /^9\s*-?\s*"?a"?$/i.test(parsed.grade.trim())
+        ? '10-"A"'
+        : parsed.grade || '10-"A"';
+    const bio =
+      typeof parsed.bio === "string" && parsed.bio.includes('9-"A"')
+        ? parsed.bio.replaceAll('9-"A"', '10-"A"')
+        : parsed.bio || "";
+    const firstName =
+      parsed.firstName || (row.names || "").split(" ")[0] || "User";
+    const lastName =
+      typeof parsed.lastName === "string" ? parsed.lastName : "";
+    return {
+      kind: "user",
+      data: {
+        id: String(row.id),
+        name: `${firstName} ${lastName}`.trim() || row.names || row.gmail,
+        firstName,
+        lastName,
+        login: parsed.login || "",
+        email: (row.gmail || "").trim().toLowerCase(),
+        password: parsed.password || "",
+        image: parsed.image || null,
+        role: parsed.role === "admin" ? "admin" : "user",
+        provider: parsed.provider || "credentials",
+        grade,
+        bio,
+        teachSkills: Array.isArray(parsed.teachSkills) ? parsed.teachSkills : [],
+        learnSkills: Array.isArray(parsed.learnSkills) ? parsed.learnSkills : [],
+        xp: typeof parsed.xp === "number" ? parsed.xp : 100,
+        rating: typeof parsed.rating === "number" ? parsed.rating : 5.0,
+        ratingCount: typeof parsed.ratingCount === "number" ? parsed.ratingCount : 0,
+        lessonsGiven:
+          typeof parsed.lessonsGiven === "number" ? parsed.lessonsGiven : 0,
+        avatarColor: parsed.avatarColor || "emerald",
+        isBanned: Boolean(parsed.isBanned),
+        needsOnboarding: Boolean(parsed.needsOnboarding),
+        createdAt: parsed.createdAt || new Date().toISOString(),
+      },
+    };
+  }
+
+  // Fallback for raw MockAPI rows { id, gmail, names, sms }
+  const nameParts = String(row.names || "User").trim().split(/\s+/);
+  const firstName = nameParts[0] || "User";
+  const lastName = nameParts.slice(1).join(" ");
+  return {
+    kind: "user",
+    data: {
+      id: String(row.id),
+      name: String(row.names || row.gmail || "User").trim(),
+      firstName,
+      lastName,
+      login: "",
+      email: String(row.gmail || `user_${row.id}@eduswap.uz`)
+        .trim()
+        .toLowerCase(),
+      password: "",
+      image: null,
+      role: "user",
+      provider: "credentials",
+      grade: '10-"A"',
+      bio: typeof row.sms === "string" ? row.sms : "",
+      teachSkills: ["Matematika"],
+      learnSkills: ["Ingliz tili"],
+      xp: 100,
+      rating: 5.0,
+      ratingCount: 0,
+      lessonsGiven: 0,
+      avatarColor: "emerald",
+      isBanned: false,
+      needsOnboarding: false,
+      createdAt: new Date().toISOString(),
+    },
+  };
+}
+
+// ---------- Initial seed data (only posted once if MockAPI is empty) ----------
+
+function initialSeedUsers() {
+  return [
+    {
+      firstName: "Admin",
+      lastName: "EduSwap",
+      login: "admin",
+      email: "admin@eduswap.uz",
+      password: "123",
+      role: "admin",
+      provider: "credentials",
+      grade: "Staff",
+      bio: "EduSwap platformasi administratori.",
+      teachSkills: ["Dasturlash / IT", "Matematika"],
+      learnSkills: ["Ingliz tili"],
+      xp: 1500,
+      rating: 5.0,
+      ratingCount: 14,
+      lessonsGiven: 20,
+      avatarColor: "indigo",
+      image: null,
+      isBanned: false,
+      needsOnboarding: false,
+      createdAt: "2026-11-01T08:00:00.000Z",
+    },
+    {
+      firstName: "Azizbek",
+      lastName: "Rahimov",
+      email: "azizbek.demo@eduswap.uz",
+      password: "demo123",
+      role: "user",
+      provider: "credentials",
+      grade: '10-"A"',
+      bio: "Matematika va IT fanlariga qiziqaman. Ingliz tilini kuchaytirish uchun mentor izlayapman.",
+      teachSkills: ["Matematika", "Dasturlash / IT"],
+      learnSkills: ["Ingliz tili", "Fizika"],
+      xp: 250,
+      rating: 4.9,
+      ratingCount: 4,
+      lessonsGiven: 4,
+      avatarColor: "emerald",
+      image: null,
+      isBanned: false,
+      needsOnboarding: false,
+      createdAt: "2026-11-10T08:30:00.000Z",
+    },
+    {
+      firstName: "Madina",
+      lastName: "Rustamova",
+      email: "madina@eduswap.uz",
+      password: "123456",
+      role: "user",
+      provider: "credentials",
+      grade: '10-"B"',
+      bio: "IELTS 7.5 sohibasi. Ingliz tili grammatikasi va Speaking bo'yicha yordam bera olaman.",
+      teachSkills: ["Ingliz tili", "Tarix"],
+      learnSkills: ["Matematika", "Dasturlash / IT"],
+      xp: 740,
+      rating: 4.8,
+      ratingCount: 11,
+      lessonsGiven: 12,
+      avatarColor: "cyan",
+      image: null,
+      isBanned: false,
+      needsOnboarding: false,
+      createdAt: "2026-11-12T09:15:00.000Z",
+    },
+    {
+      firstName: "Jasur",
+      lastName: "Toshmatov",
+      email: "jasur@eduswap.uz",
+      password: "123456",
+      role: "user",
+      provider: "credentials",
+      grade: '11-"B"',
+      bio: "Fizika va Kimyo fanlaridan laboratoriya hamda test masalalarini birga yechamiz.",
+      teachSkills: ["Fizika", "Kimyo"],
+      learnSkills: ["Dasturlash / IT", "Ingliz tili"],
+      xp: 560,
+      rating: 4.7,
+      ratingCount: 8,
+      lessonsGiven: 9,
+      avatarColor: "amber",
+      image: null,
+      isBanned: false,
+      needsOnboarding: false,
+      createdAt: "2026-11-15T11:00:00.000Z",
+    },
+    {
+      firstName: "Timur",
+      lastName: "Sokolov",
+      email: "timur@eduswap.uz",
+      password: "123456",
+      role: "user",
+      provider: "credentials",
+      grade: '10-"A"',
+      bio: "Помогаю с физикой, математикой и подготовкой к олимпиадам. Изучаю веб-разработку.",
+      teachSkills: ["Fizika", "Matematika"],
+      learnSkills: ["Dasturlash / IT", "Ingliz tili"],
+      xp: 410,
+      rating: 4.8,
+      ratingCount: 6,
+      lessonsGiven: 6,
+      avatarColor: "sky",
+      image: null,
+      isBanned: false,
+      needsOnboarding: false,
+      createdAt: "2026-11-20T10:45:00.000Z",
+    },
+    {
+      firstName: "Sevinch",
+      lastName: "Alimova",
+      email: "sevinch@eduswap.uz",
+      password: "123456",
+      role: "user",
+      provider: "credentials",
+      grade: '9-"B"',
+      bio: "Frontend va Web dizayn asoslarini o'rgataman. Kimyo fanidan tayyorlanmoqchiman.",
+      teachSkills: ["Dasturlash / IT", "Ingliz tili"],
+      learnSkills: ["Kimyo", "Matematika"],
+      xp: 350,
+      rating: 4.9,
+      ratingCount: 5,
+      lessonsGiven: 5,
+      avatarColor: "teal",
+      image: null,
+      isBanned: false,
+      needsOnboarding: false,
+      createdAt: "2026-11-18T14:20:00.000Z",
+    },
+  ];
+}
+
+let seedPromise = null;
+
+async function seedMockApiIfEmpty() {
+  if (seedPromise) return seedPromise;
+  seedPromise = (async () => {
+    try {
+      const checkRows = await apiGetAll();
+      if (checkRows.length > 0) return;
+
+      const seedUsers = initialSeedUsers();
+      const createdUsers = [];
+      for (const u of seedUsers) {
+        const created = await apiPost(serializeUser(u));
+        createdUsers.push(parseMockRecord(created).data);
+      }
+
+      const azizbek = createdUsers.find(
+        (u) => u.email === "azizbek.demo@eduswap.uz"
+      );
+      const madina = createdUsers.find((u) => u.email === "madina@eduswap.uz");
+      const jasur = createdUsers.find((u) => u.email === "jasur@eduswap.uz");
+
+      if (azizbek && madina) {
+        const swapRes = await apiPost(
+          serializeSwap({
+            studentId: azizbek.id,
+            mentorId: madina.id,
+            subject: "Ingliz tili",
+            topic: "Conditionals (If clauses) va Speaking mashqi",
+            timeAndPlace: "Bugun, 15:30 • 204-xona",
+            note: "Ertaga nazorat ishi bor, 2-3-turlarini tushuntirib bera olasizmi?",
+            status: "accepted",
+            rating: null,
+            feedback: "",
+            createdAt: "2026-12-01T10:00:00.000Z",
+          })
+        );
+        const swap = parseMockRecord(swapRes).data;
+
+        await apiPost(
+          serializeMessage({
+            swapId: swap.id,
+            senderId: azizbek.id,
+            senderName: "Azizbek Rahimov",
+            text: "Salom Madina! Bugun 15:30 da 204-xonada ko'rishamizmi?",
+            createdAt: "2026-12-01T10:05:00.000Z",
+          })
+        );
+        await apiPost(
+          serializeMessage({
+            swapId: swap.id,
+            senderId: madina.id,
+            senderName: "Madina Rustamova",
+            text: "Albatta Azizbek! Daftaringizni olib keling, tayyorlanamiz.",
+            createdAt: "2026-12-01T10:08:00.000Z",
+          })
+        );
+      }
+
+      if (azizbek && jasur) {
+        await apiPost(
+          serializeSwap({
+            studentId: azizbek.id,
+            mentorId: jasur.id,
+            subject: "Fizika",
+            topic: "Nyuton qonunlari va dinamika masalalari",
+            timeAndPlace: "Ertaga, 14:00 • Kutubxona",
+            note: "3 ta murakkab masala bor edi.",
+            status: "pending",
+            rating: null,
+            feedback: "",
+            createdAt: "2026-12-02T09:00:00.000Z",
+          })
+        );
+      }
+    } catch (err) {
+      console.error("Seed MockAPI error:", err);
+      throw err;
+    } finally {
+      seedPromise = null;
+    }
+  })();
+  return seedPromise;
+}
+
+// ---------- Load full normalized DB directly from MockAPI ----------
+
+export async function loadDb() {
+  let rows = await apiGetAll();
+  if (rows.length === 0) {
+    await seedMockApiIfEmpty();
+    rows = await apiGetAll();
+  }
+
+  const db = {
+    users: [],
+    swaps: [],
+    messages: [],
+    notifications: [],
+  };
+
+  const seenIds = new Set();
+  const seenEmails = new Set();
+
+  for (const row of rows) {
+    if (!row || !row.id || seenIds.has(String(row.id))) continue;
+    seenIds.add(String(row.id));
+
+    const parsed = parseMockRecord(row);
+    if (!parsed) continue;
+    if (parsed.kind === "user") {
+      const emailKey = (parsed.data.email || "").toLowerCase();
+      if (emailKey && seenEmails.has(emailKey)) continue;
+      if (emailKey) seenEmails.add(emailKey);
+      db.users.push(parsed.data);
+    } else if (parsed.kind === "swap") db.swaps.push(parsed.data);
+    else if (parsed.kind === "message") db.messages.push(parsed.data);
+    else if (parsed.kind === "notification") db.notifications.push(parsed.data);
+  }
+
+  return db;
+}
+
+// ---------- Serializers (public shape) ----------
 
 export function publicUser(user) {
   if (!user) return null;
   const { password: _password, ...rest } = user;
-  const name = rest.name || `${rest.firstName || ""} ${rest.lastName || ""}`.trim();
+  const name =
+    rest.name || `${rest.firstName || ""} ${rest.lastName || ""}`.trim();
   const isBanned = Boolean(rest.isBanned || rest.banned);
   return {
     ...clone(rest),
@@ -500,32 +648,24 @@ export function publicSwap(swap) {
 }
 
 export function publicMessage(message) {
-  return message ? clone(message) : null;
+  if (!message) return null;
+  return {
+    ...clone(message),
+    id: message.id,
+    senderId: message.senderId,
+    userId: message.senderId,
+  };
 }
 
-function findUser(db, id) {
-  return db.users.find((u) => u.id === id) || null;
-}
-
-function assertAdmin(db, adminId) {
-  const admin = findUser(db, adminId);
-  if (!admin || admin.role !== "admin" || admin.isBanned || admin.banned) {
-    throw new Error("Ruxsat berilmadi. Faqat administratorlar uchun.");
-  }
-  return admin;
-}
-
-function randomAvatarColor() {
-  const keys = Object.keys(AVATAR_COLORS);
-  return keys[Math.floor(Math.random() * keys.length)] || "emerald";
-}
-
-// ---------- Session ----------
+// ---------- Session helpers (cookie only, no localStorage) ----------
 
 export function getSessionUserId() {
   if (!isClient()) return null;
   try {
-    return window.localStorage.getItem(SESSION_KEY);
+    const match = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith(`${SESSION_COOKIE}=`));
+    return match ? decodeURIComponent(match.split("=")[1]) : null;
   } catch {
     return null;
   }
@@ -534,26 +674,25 @@ export function getSessionUserId() {
 export function setSessionUserId(userId) {
   if (!isClient()) return;
   try {
-    if (userId) window.localStorage.setItem(SESSION_KEY, userId);
-    else window.localStorage.removeItem(SESSION_KEY);
+    if (userId) {
+      document.cookie = `${SESSION_COOKIE}=${encodeURIComponent(userId)}; path=/; max-age=2592000; SameSite=Lax`;
+    } else {
+      document.cookie = `${SESSION_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+    }
   } catch {
-    // ignore storage errors
+    // ignore cookie errors
   }
 }
-
-export const setSession = setSessionUserId;
 
 export function clearSession() {
   setSessionUserId(null);
 }
 
-export const logout = clearSession;
-
-// Returns the signed-in user, or null (clearing a stale/banned session).
-export function getSessionUser() {
-  const userId = getSessionUserId();
-  if (!userId) return null;
-  const user = findUser(loadDb(), userId);
+export async function getSessionUser() {
+  const uidValue = getSessionUserId();
+  if (!uidValue) return null;
+  const db = await loadDb();
+  const user = db.users.find((u) => u.id === uidValue);
   if (!user || user.isBanned || user.banned) {
     clearSession();
     return null;
@@ -561,27 +700,95 @@ export function getSessionUser() {
   return publicUser(user);
 }
 
-// ---------- Users ----------
+// ---------- Notifications ----------
 
-export function listUsers({ includeBanned = false, sortByXp = false } = {}) {
-  const db = loadDb();
-  let users = db.users.slice();
-  if (!includeBanned) users = users.filter((u) => !u.isBanned && !u.banned);
-  if (sortByXp) users.sort((a, b) => (b.xp || 0) - (a.xp || 0));
-  return users.map(publicUser);
+export async function listNotifications(userId) {
+  if (!userId) return [];
+  const db = await loadDb();
+  return db.notifications
+    .filter((n) => n.userId === userId)
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
-export const getUsers = listUsers;
+export const getNotifications = listNotifications;
 
-export function getUserById(id, { includeBanned = false } = {}) {
-  if (!id) return null;
-  const user = findUser(loadDb(), id);
+export async function getUnreadNotificationCount(userId) {
+  if (!userId) return 0;
+  const list = await listNotifications(userId);
+  return list.filter((n) => !n.read).length;
+}
+
+export async function markNotificationRead(id) {
+  if (!id) return;
+  const db = await loadDb();
+  const item = db.notifications.find((n) => n.id === id);
+  if (!item) return;
+  item.read = true;
+  await apiPut(id, serializeNotification(item));
+  emitDbUpdated();
+}
+
+export async function markAllNotificationsRead(userId) {
+  if (!userId) return;
+  const db = await loadDb();
+  const unread = db.notifications.filter((n) => n.userId === userId && !n.read);
+  await Promise.all(
+    unread.map((n) => apiPut(n.id, serializeNotification({ ...n, read: true })))
+  );
+  emitDbUpdated();
+}
+
+export async function deleteNotification(id) {
+  if (!id) return;
+  await apiDelete(id);
+  emitDbUpdated();
+}
+
+export async function clearNotifications(userId) {
+  if (!userId) return;
+  const db = await loadDb();
+  const owned = db.notifications.filter((n) => n.userId === userId);
+  await Promise.all(owned.map((n) => apiDelete(n.id)));
+  emitDbUpdated();
+}
+
+export async function notifyUser(data = {}) {
+  if (!data.userId) return null;
+  const entry = {
+    userId: data.userId,
+    type: data.type || "info",
+    title: data.title || "",
+    body: data.body || "",
+    swapId: data.swapId || null,
+    actorId: data.actorId || null,
+    tab: data.tab || "swaps",
+    read: false,
+    createdAt: new Date().toISOString(),
+  };
+  const created = await apiPost(serializeNotification(entry));
+  emitDbUpdated();
+  return parseMockRecord(created).data;
+}
+
+// ---------- Users ----------
+
+export async function listUsers({ includeBanned = false, sortByXp = false } = {}) {
+  const db = await loadDb();
+  let list = db.users.map(publicUser);
+  if (!includeBanned) list = list.filter((u) => !u.isBanned);
+  if (sortByXp) list.sort((a, b) => (b.xp || 0) - (a.xp || 0));
+  return list;
+}
+
+export async function getUserById(id, { includeBanned = false } = {}) {
+  const db = await loadDb();
+  const user = db.users.find((u) => u.id === id);
   if (!user) return null;
   if (!includeBanned && (user.isBanned || user.banned)) return null;
   return publicUser(user);
 }
 
-export function createUser(data = {}) {
+export async function createUser(data = {}) {
   const firstName = (data.firstName || "").trim();
   const lastName = (data.lastName || "").trim();
   const grade = (data.grade || "").trim();
@@ -595,9 +802,10 @@ export function createUser(data = {}) {
     throw new Error("Kamida bitta biladigan va bitta o'rganmoqchi fanni tanlang");
   }
 
-  const email = (data.email || `user_${Date.now()}@eduswap.uz`).trim().toLowerCase();
+  const email = (data.email || `user_${Date.now()}@eduswap.uz`)
+    .trim()
+    .toLowerCase();
   const user = {
-    id: uid("u"),
     name: `${firstName} ${lastName}`.trim(),
     firstName,
     lastName,
@@ -622,57 +830,81 @@ export function createUser(data = {}) {
     needsOnboarding: Boolean(data.needsOnboarding),
     createdAt: new Date().toISOString(),
   };
-  mutate((db) => db.users.push(user));
-  return publicUser(user);
+
+  const created = await apiPost(serializeUser(user));
+  emitDbUpdated();
+  return publicUser(parseMockRecord(created).data);
 }
 
-export function updateUser(id, patch = {}) {
+export async function updateUser(id, patch = {}) {
   if (!id) throw new Error("Foydalanuvchi ID si ko'rsatilmagan");
-  return mutate((db) => {
-    const user = findUser(db, id);
-    if (!user) throw new Error("Foydalanuvchi topilmadi");
-    if (typeof patch.grade === "string" && patch.grade.trim()) user.grade = patch.grade.trim();
-    if (typeof patch.bio === "string") user.bio = patch.bio.trim();
-    if (typeof patch.needsOnboarding === "boolean") user.needsOnboarding = patch.needsOnboarding;
-    if (Array.isArray(patch.teachSkills)) user.teachSkills = patch.teachSkills;
-    if (Array.isArray(patch.learnSkills)) user.learnSkills = patch.learnSkills;
-    if (typeof patch.xpDelta === "number") user.xp = Math.max(0, (user.xp || 0) + patch.xpDelta);
-    if (typeof patch.firstName === "string" && patch.firstName.trim()) user.firstName = patch.firstName.trim();
-    if (typeof patch.lastName === "string") user.lastName = patch.lastName.trim();
-    if (patch.image !== undefined) user.image = patch.image || null;
-    else if (patch.avatarUrl !== undefined) user.image = patch.avatarUrl || null;
-    user.name = `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.name;
-    return publicUser(user);
-  });
+  const db = await loadDb();
+  const user = db.users.find((u) => u.id === id);
+  if (!user) throw new Error("Foydalanuvchi topilmadi");
+
+  if (typeof patch.grade === "string" && patch.grade.trim()) {
+    user.grade = patch.grade.trim();
+  }
+  if (typeof patch.bio === "string") user.bio = patch.bio.trim();
+  if (typeof patch.needsOnboarding === "boolean") {
+    user.needsOnboarding = patch.needsOnboarding;
+  }
+  if (Array.isArray(patch.teachSkills)) user.teachSkills = patch.teachSkills;
+  if (Array.isArray(patch.learnSkills)) user.learnSkills = patch.learnSkills;
+  if (typeof patch.xpDelta === "number") {
+    user.xp = Math.max(0, (user.xp || 0) + patch.xpDelta);
+  }
+  if (typeof patch.firstName === "string" && patch.firstName.trim()) {
+    user.firstName = patch.firstName.trim();
+  }
+  if (typeof patch.lastName === "string") {
+    user.lastName = patch.lastName.trim();
+  }
+  if (patch.image !== undefined) {
+    user.image = patch.image || null;
+  } else if (patch.avatarUrl !== undefined) {
+    user.image = patch.avatarUrl || null;
+  }
+  user.name =
+    `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.name;
+
+  const updated = await apiPut(id, serializeUser(user));
+  emitDbUpdated();
+  return publicUser(parseMockRecord(updated).data);
 }
 
-export function deleteUser(id) {
+export async function deleteUser(id) {
   if (!id) throw new Error("ID ko'rsatilmagan");
-  mutate((db) => {
-    const index = db.users.findIndex((u) => u.id === id);
-    if (index === -1) throw new Error("Foydalanuvchi topilmadi");
-    db.users.splice(index, 1);
-    const removedSwapIds = db.swaps
-      .filter((s) => s.studentId === id || s.mentorId === id)
-      .map((s) => s.id);
-    db.swaps = db.swaps.filter((s) => s.studentId !== id && s.mentorId !== id);
-    db.messages = db.messages.filter(
-      (m) => m.senderId !== id && !removedSwapIds.includes(m.swapId)
-    );
-    db.notifications = (db.notifications || []).filter(
-      (n) => n.userId !== id && n.actorId !== id
-    );
-  });
+  const db = await loadDb();
+  const user = db.users.find((u) => u.id === id);
+  if (!user) throw new Error("Foydalanuvchi topilmadi");
+
+  const removedSwapIds = db.swaps
+    .filter((s) => s.studentId === id || s.mentorId === id)
+    .map((s) => s.id);
+
+  const msgDeletes = db.messages
+    .filter((m) => m.senderId === id || removedSwapIds.includes(m.swapId))
+    .map((m) => apiDelete(m.id));
+  const swapDeletes = removedSwapIds.map((sid) => apiDelete(sid));
+  const notifDeletes = db.notifications
+    .filter((n) => n.userId === id || n.actorId === id)
+    .map((n) => apiDelete(n.id));
+
+  await Promise.all([...msgDeletes, ...swapDeletes, ...notifDeletes]);
+  await apiDelete(id);
+
   if (getSessionUserId() === id) clearSession();
+  emitDbUpdated();
   return { success: true };
 }
 
-// ---------- Mock auth (login / register / demo / Google) ----------
+// ---------- Auth (login / register / Google) ----------
 
-export function login(identifier, password) {
+export async function login(identifier, password) {
   const idf = (identifier || "").trim();
   if (!idf || !password) throw new Error("Login/Email va parolni kiriting");
-  const db = loadDb();
+  const db = await loadDb();
   const user = db.users.find(
     (u) =>
       u.password === password &&
@@ -680,13 +912,15 @@ export function login(identifier, password) {
   );
   if (!user) throw new Error("Login/Email yoki parol noto'g'ri");
   if (user.isBanned || user.banned) {
-    throw new Error("Sizning akkauntingiz administrator tomonidan bloklangan");
+    throw new Error(
+      "Sizning akkauntingiz administrator tomonidan bloklangan"
+    );
   }
   setSessionUserId(user.id);
   return publicUser(user);
 }
 
-export function register(data = {}) {
+export async function register(data = {}) {
   const email = (data.email || "").trim().toLowerCase();
   const password = data.password || "";
   const firstName = (data.firstName || "").trim();
@@ -704,11 +938,13 @@ export function register(data = {}) {
   if (teachSkills.length === 0 || learnSkills.length === 0) {
     throw new Error("Kamida bitta biladigan va bitta o'rganmoqchi fanni tanlang");
   }
-  if (loadDb().users.some((u) => u.email === email)) {
+
+  const db = await loadDb();
+  if (db.users.some((u) => u.email === email)) {
     throw new Error("Bu email manzili bilan akkaunt allaqachon mavjud");
   }
 
-  const user = createUser({
+  const user = await createUser({
     ...data,
     email,
     password,
@@ -724,26 +960,26 @@ export function register(data = {}) {
   return user;
 }
 
-// Google sign-in upsert: creates a local account on first real Google
-// sign-in and reuses it afterwards. There is no demo/fallback profile.
-export function googleLogin(profile = {}) {
+export async function googleLogin(profile = {}) {
   const email = (profile.email || "").trim().toLowerCase();
   if (!email) throw new Error("Google akkaunt emaili topilmadi");
-  const db = loadDb();
+  const db = await loadDb();
   const existing = db.users.find((u) => u.email === email);
   if (existing) {
     if (existing.isBanned || existing.banned) {
-      throw new Error("Sizning akkauntingiz administrator tomonidan bloklangan");
+      throw new Error(
+        "Sizning akkauntingiz administrator tomonidan bloklangan"
+      );
     }
     setSessionUserId(existing.id);
     return publicUser(existing);
   }
+
   const fallbackName = email.split("@")[0] || "Google";
   const firstName = profile.firstName || profile.given_name || fallbackName;
   const lastName = profile.lastName || profile.family_name || "";
-  const user = mutate((rawDb) => {
-    const created = {
-      id: uid("u"),
+  const created = await apiPost(
+    serializeUser({
       name: profile.name || `${firstName} ${lastName}`.trim(),
       firstName,
       lastName,
@@ -764,362 +1000,362 @@ export function googleLogin(profile = {}) {
       isBanned: false,
       needsOnboarding: true,
       createdAt: new Date().toISOString(),
-    };
-    rawDb.users.push(created);
-    return created;
-  });
+    })
+  );
+  const user = publicUser(parseMockRecord(created).data);
   setSessionUserId(user.id);
-  return publicUser(user);
+  emitDbUpdated();
+  return user;
 }
 
 // ---------- Swaps ----------
 
-export function listSwaps({ userId, status } = {}) {
-  let swaps = loadDb().swaps.slice();
+export async function listSwaps({ userId, status } = {}) {
+  const db = await loadDb();
+  let list = db.swaps.map(publicSwap);
   if (userId) {
-    swaps = swaps.filter((s) => s.studentId === userId || s.mentorId === userId);
+    list = list.filter((s) => s.studentId === userId || s.mentorId === userId);
   }
-  if (status) swaps = swaps.filter((s) => s.status === status);
-  swaps.sort(
-    (a, b) =>
-      new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0)
-  );
-  return swaps.map(publicSwap);
+  if (status) list = list.filter((s) => s.status === status);
+  list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return list;
 }
 
-export const getSwaps = listSwaps;
-
-export function createSwap(data = {}) {
+export async function createSwap(data = {}) {
   const studentId = data.studentId || data.requesterId;
   const mentorId = data.mentorId;
   const subject = (data.subject || "").trim();
   const topic = (data.topic || "").trim();
   const timeAndPlace = (data.timeAndPlace || data.proposedTime || "").trim();
-  const note = (data.note || "").trim();
 
-  if (!studentId || !mentorId || !subject || !timeAndPlace) {
-    throw new Error("Barcha majburiy maydonlarni to'ldiring");
+  if (!studentId || !mentorId || !subject || !topic || !timeAndPlace) {
+    throw new Error("Barcha swap maydonlarini to'ldiring");
   }
   if (studentId === mentorId) {
-    throw new Error("O'zingizga so'rov yubora olmaysiz");
+    throw new Error("O'zingizga swap so'rovi yubora olmaysiz");
   }
 
-  const now = new Date().toISOString();
-  return mutate((db) => {
-    if (!findUser(db, studentId) || !findUser(db, mentorId)) {
-      throw new Error("Foydalanuvchi yoki mentor topilmadi");
-    }
-    const swap = {
-      id: uid("sw"),
+  const db = await loadDb();
+  const student = db.users.find((u) => u.id === studentId);
+  const mentor = db.users.find((u) => u.id === mentorId);
+  if (!student || !mentor) throw new Error("Foydalanuvchi topilmadi");
+
+  const swapRes = await apiPost(
+    serializeSwap({
       studentId,
       mentorId,
       subject,
-      topic: topic || subject,
+      topic,
       timeAndPlace,
-      note,
+      note: (data.note || "").trim(),
       status: "pending",
       rating: null,
-      review: null,
-      xpAwarded: 0,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.swaps.unshift(swap);
-    pushNotification(db, {
-      userId: mentorId,
-      type: "swap_request",
-      actorId: studentId,
-      actorName: displayName(findUser(db, studentId)),
-      subject,
-      topic: swap.topic,
-      tab: "swaps",
-    });
-    return publicSwap(swap);
+      feedback: "",
+      createdAt: new Date().toISOString(),
+    })
+  );
+  const swap = parseMockRecord(swapRes).data;
+
+  await notifyUser({
+    userId: mentorId,
+    actorId: studentId,
+    type: "swap_request",
+    swapId: swap.id,
+    tab: "swaps",
+    title: `${student.firstName} dars so'radi`,
+    body: `${subject} • ${topic} (${timeAndPlace})`,
   });
+
+  emitDbUpdated();
+  return publicSwap(swap);
 }
 
-// patch: { status, rating?, review? } - mirrors PUT /api/swaps,
-// including the one-time +50 XP / rating award to the mentor on completion.
-export function updateSwap(id, patch = {}) {
-  const { status, rating, review } = patch;
-  const allowed = ["pending", "accepted", "completed", "rejected"];
-  if (!id || !status || !allowed.includes(status)) {
-    throw new Error(!id || !status ? "So'rov ID si va yangi holat talab qilinadi" : "Noto'g'ri status qiymati");
+export async function updateSwap(id, patch = {}) {
+  if (!id) throw new Error("Swap ID ko'rsatilmagan");
+  const db = await loadDb();
+  const swap = db.swaps.find((s) => s.id === id);
+  if (!swap) throw new Error("Swap topilmadi");
+
+  const prevStatus = swap.status;
+  if (patch.status) swap.status = patch.status;
+  if (patch.feedback !== undefined) swap.feedback = String(patch.feedback || "");
+  if (patch.rating !== undefined && patch.rating !== null) {
+    const ratingVal = Number(patch.rating);
+    if (!Number.isNaN(ratingVal)) {
+      swap.rating = Math.min(5, Math.max(1, ratingVal));
+    }
   }
-  const now = new Date().toISOString();
-  return mutate((db) => {
-    const swap = db.swaps.find((s) => s.id === id);
-    if (!swap) throw new Error("Dars so'rovi topilmadi");
 
-    const wasCompleted = swap.status === "completed";
-    const parsedRating =
-      typeof rating === "number" && rating >= 1 && rating <= 5 ? rating : swap.rating;
+  let awardedXp = 0;
+  let updatedMentor = null;
+  const mentor = db.users.find((u) => u.id === swap.mentorId);
+  const student = db.users.find((u) => u.id === swap.studentId);
 
-    swap.status = status;
-    swap.rating = parsedRating;
-    if (typeof review === "string") swap.review = review.trim();
-    if (status === "completed" && !wasCompleted) swap.xpAwarded = 50;
-    swap.updatedAt = now;
+  if (prevStatus !== "completed" && swap.status === "completed" && mentor) {
+    awardedXp = 50;
+    mentor.xp = (mentor.xp || 0) + awardedXp;
+    mentor.lessonsGiven = (mentor.lessonsGiven || 0) + 1;
 
-    const notify = (userId, actorId, type) => {
-      pushNotification(db, {
-        userId,
-        type,
-        actorId,
-        actorName: displayName(findUser(db, actorId)),
-        subject: swap.subject,
-        topic: swap.topic,
+    if (typeof swap.rating === "number") {
+      const prevCount = mentor.ratingCount || 0;
+      const prevRating = mentor.rating || 5;
+      const nextCount = prevCount + 1;
+      mentor.rating = Number(
+        ((prevRating * prevCount + swap.rating) / nextCount).toFixed(2)
+      );
+      mentor.ratingCount = nextCount;
+    }
+
+    const updatedMentorRes = await apiPut(mentor.id, serializeUser(mentor));
+    updatedMentor = publicUser(parseMockRecord(updatedMentorRes).data);
+  }
+
+  const updatedSwapRes = await apiPut(id, serializeSwap(swap));
+  const updatedSwap = parseMockRecord(updatedSwapRes).data;
+
+  if (prevStatus !== swap.status) {
+    if (swap.status === "accepted" && student && mentor) {
+      await notifyUser({
+        userId: student.id,
+        actorId: mentor.id,
+        type: "swap_accepted",
+        swapId: swap.id,
         tab: "swaps",
+        title: `${mentor.firstName} so'rovni qabul qildi`,
+        body: `${swap.subject} • ${swap.timeAndPlace}`,
       });
-    };
-
-    if (status === "accepted") notify(swap.studentId, swap.mentorId, "swap_accepted");
-    if (status === "rejected") notify(swap.studentId, swap.mentorId, "swap_rejected");
-    if (status === "completed" && !wasCompleted) {
-      notify(swap.mentorId, swap.studentId, "swap_completed");
+    } else if (swap.status === "rejected" && student && mentor) {
+      await notifyUser({
+        userId: student.id,
+        actorId: mentor.id,
+        type: "swap_rejected",
+        swapId: swap.id,
+        tab: "swaps",
+        title: `${mentor.firstName} so'rovni rad etdi`,
+        body: `${swap.subject} • ${swap.topic}`,
+      });
+    } else if (swap.status === "completed" && mentor && student) {
+      await notifyUser({
+        userId: mentor.id,
+        actorId: student.id,
+        type: "swap_completed",
+        swapId: swap.id,
+        tab: "swaps",
+        title: `${student.firstName} darsni yakunladi (+50 XP)`,
+        body: swap.rating
+          ? `${swap.subject} • ${swap.rating}★ baho`
+          : swap.subject,
+      });
     }
+  }
 
-    let mentor = null;
-    if (status === "completed" && !wasCompleted) {
-      const mentorUser = findUser(db, swap.mentorId);
-      if (mentorUser) {
-        const prevCount = mentorUser.ratingCount || 0;
-        const prevRating = mentorUser.rating || 5.0;
-        const givenRating = parsedRating || 5;
-        const newCount = prevCount + 1;
-        mentorUser.rating =
-          prevCount === 0
-            ? givenRating
-            : Number(((prevRating * prevCount + givenRating) / newCount).toFixed(1));
-        mentorUser.ratingCount = newCount;
-        mentorUser.xp = (mentorUser.xp || 0) + 50;
-        mentorUser.lessonsGiven = (mentorUser.lessonsGiven || 0) + 1;
-        mentor = publicUser(mentorUser);
-      }
-    }
-    return { swap: publicSwap(swap), mentor };
-  });
+  emitDbUpdated();
+  return {
+    swap: publicSwap(updatedSwap),
+    awardedXp,
+    mentor: updatedMentor,
+  };
 }
 
-export const updateSwapStatus = (id, status, extra = {}) =>
-  updateSwap(id, { ...extra, status });
+export async function deleteSwap(id) {
+  if (!id) throw new Error("Swap ID ko'rsatilmagan");
+  const db = await loadDb();
+  const swap = db.swaps.find((s) => s.id === id);
+  if (!swap) throw new Error("Swap topilmadi");
 
-export function deleteSwap(id) {
-  if (!id) throw new Error("ID ko'rsatilmagan");
-  mutate((db) => {
-    const index = db.swaps.findIndex((s) => s.id === id);
-    if (index === -1) throw new Error("So'rov topilmadi");
-    db.swaps.splice(index, 1);
-    db.messages = db.messages.filter((m) => m.swapId !== id);
-  });
+  const msgDeletes = db.messages
+    .filter((m) => m.swapId === id)
+    .map((m) => apiDelete(m.id));
+  await Promise.all(msgDeletes);
+  await apiDelete(id);
+  emitDbUpdated();
   return { success: true };
 }
 
 // ---------- Messages ----------
 
-export function listMessages(swapId) {
-  return loadDb()
-    .messages.filter((m) => !swapId || m.swapId === swapId)
-    .slice()
-    .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0))
+export async function listMessages(swapId) {
+  if (!swapId) return [];
+  const db = await loadDb();
+  return db.messages
+    .filter((m) => m.swapId === swapId)
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
     .map(publicMessage);
 }
 
-export const getMessages = listMessages;
-
-export function createMessage(data = {}) {
-  const { swapId, senderId, text } = data;
-  if (!swapId || !senderId || !(text || "").trim()) {
-    throw new Error("Xabar matni, swapId va senderId majburiy");
+export async function createMessage(data = {}) {
+  const swapId = data.swapId;
+  const senderId = data.senderId || data.userId;
+  const text = (data.text || "").trim();
+  if (!swapId || !senderId || !text) {
+    throw new Error("Xabar matnini kiriting");
   }
-  return mutate((db) => {
-    if (!db.swaps.some((s) => s.id === swapId)) {
-      throw new Error("Bog'langan dars so'rovi topilmadi");
-    }
-    const sender = findUser(db, senderId);
-    const message = {
-      id: uid("m"),
+
+  const db = await loadDb();
+  const sender = db.users.find((u) => u.id === senderId);
+  const swap = db.swaps.find((s) => s.id === swapId);
+
+  const created = await apiPost(
+    serializeMessage({
       swapId,
       senderId,
-      senderName: data.senderName || sender?.name || "",
-      text: text.trim(),
+      senderName:
+        data.senderName ||
+        (sender ? `${sender.firstName} ${sender.lastName}`.trim() : "Foydalanuvchi"),
+      text,
       createdAt: new Date().toISOString(),
-    };
-    db.messages.push(message);
-    const swap = db.swaps.find((s) => s.id === swapId);
+    })
+  );
+  const message = parseMockRecord(created).data;
+
+  if (swap) {
     const recipientId =
-      swap && swap.studentId === senderId ? swap.mentorId : swap?.studentId;
+      swap.studentId === senderId ? swap.mentorId : swap.studentId;
     if (recipientId && recipientId !== senderId) {
-      pushNotification(db, {
+      await notifyUser({
         userId: recipientId,
-        type: "message",
         actorId: senderId,
-        actorName: message.senderName,
-        subject: swap.subject,
-        topic: text.trim().slice(0, 120),
+        type: "message",
+        swapId: swap.id,
         tab: "swaps",
+        title: `${sender?.firstName || "Foydalanuvchi"} xabar yozdi`,
+        body: text.length > 80 ? `${text.slice(0, 77)}...` : text,
       });
     }
-    return publicMessage(message);
-  });
+  }
+
+  emitDbUpdated();
+  return publicMessage(message);
 }
 
-export function deleteMessage(id) {
-  if (!id) throw new Error("Xabar ID si ko'rsatilmagan");
-  mutate((db) => {
-    const index = db.messages.findIndex((m) => m.id === id);
-    if (index === -1) throw new Error("Xabar topilmadi");
-    db.messages.splice(index, 1);
-  });
+export async function deleteMessage(id) {
+  if (!id) throw new Error("Message ID ko'rsatilmagan");
+  await apiDelete(id);
+  emitDbUpdated();
   return { success: true };
 }
 
 // ---------- Admin ----------
 
-export function getAdminData(adminId) {
-  const db = loadDb();
-  assertAdmin(db, adminId);
-  const users = db.users.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  const swaps = db.swaps.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+async function assertAdmin(db, adminId) {
+  const admin = db.users.find((u) => u.id === adminId);
+  if (!admin || admin.role !== "admin") {
+    throw new Error("Admin huquqi talab qilinadi");
+  }
+}
+
+export async function getAdminData(adminId) {
+  const db = await loadDb();
+  await assertAdmin(db, adminId);
+
+  const totalUsers = db.users.length;
+  const bannedUsers = db.users.filter((u) => u.isBanned).length;
+  const totalSwaps = db.swaps.length;
+  const completedSwaps = db.swaps.filter((s) => s.status === "completed").length;
+  const pendingSwaps = db.swaps.filter((s) => s.status === "pending").length;
+  const totalXp = db.users.reduce((acc, u) => acc + (u.xp || 0), 0);
+
   return {
     stats: {
-      totalUsers: users.length,
-      bannedUsers: users.filter((u) => u.isBanned || u.banned).length,
-      totalSwaps: swaps.length,
-      completedSwaps: swaps.filter((s) => s.status === "completed").length,
-      totalMessages: db.messages.length,
-      totalXp: users.reduce((sum, u) => sum + (u.xp || 0), 0),
+      totalUsers,
+      bannedUsers,
+      totalSwaps,
+      completedSwaps,
+      pendingSwaps,
+      totalXp,
     },
-    users: users.map(publicUser),
-    swaps: swaps.map(publicSwap),
+    users: db.users.map(publicUser),
+    swaps: db.swaps
+      .slice()
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map(publicSwap),
   };
 }
 
-// action: 'ban' | 'unban' | 'bonusXp' | 'setRole'
-export function adminUserAction({ adminId, targetUserId, action, xpAmount, role } = {}) {
-  if (!adminId || !targetUserId || !action) {
-    throw new Error("Majburiy parametrlar yetishmayapti");
+export async function adminUserAction({
+  adminId,
+  targetUserId,
+  action,
+  xpAmount,
+  role,
+} = {}) {
+  const db = await loadDb();
+  await assertAdmin(db, adminId);
+  const target = db.users.find((u) => u.id === targetUserId);
+  if (!target) throw new Error("Foydalanuvchi topilmadi");
+
+  if (action === "ban") target.isBanned = true;
+  else if (action === "unban") target.isBanned = false;
+  else if (action === "addXp") {
+    const amount = Number(xpAmount || 0);
+    target.xp = Math.max(0, (target.xp || 0) + amount);
+  } else if (action === "setRole") {
+    target.role = role === "admin" ? "admin" : "user";
+  } else {
+    throw new Error("Noma'lum admin amali");
   }
-  return mutate((db) => {
-    const admin = assertAdmin(db, adminId);
-    const target = findUser(db, targetUserId);
-    if (!target) throw new Error("Foydalanuvchi topilmadi");
-    if (action === "ban") target.isBanned = true;
-    else if (action === "unban") target.isBanned = false;
-    else if (action === "bonusXp") {
-      const before = target.xp || 0;
-      target.xp = Math.max(0, before + (Number(xpAmount) || 50));
-      const applied = target.xp - before;
-      if (applied !== 0) {
-        pushNotification(db, {
-          userId: target.id,
-          type: "xp",
-          actorId: admin.id,
-          actorName: displayName(admin),
-          amount: applied,
-          tab: "leaderboard",
-        });
-      }
-    } else if (action === "setRole" && (role === "admin" || role === "user")) {
-      target.role = role;
-    }
-    return publicUser(target);
-  });
+
+  const updated = await apiPut(target.id, serializeUser(target));
+  emitDbUpdated();
+  return publicUser(parseMockRecord(updated).data);
 }
 
-// Adds/subtracts XP with a 0 floor. Used by the video lesson room.
-export function adjustUserXp(userId, delta, { notify = false } = {}) {
-  if (!userId) throw new Error("Foydalanuvchi ID si ko'rsatilmagan");
-  const amount = Number(delta) || 0;
-  return mutate((db) => {
-    const user = findUser(db, userId);
-    if (!user) throw new Error("Foydalanuvchi topilmadi");
-    const before = user.xp || 0;
-    user.xp = Math.max(0, before + amount);
-    const applied = user.xp - before;
-    if (notify && applied !== 0) {
-      pushNotification(db, {
-        userId: user.id,
-        type: "xp",
-        amount: applied,
-        tab: "leaderboard",
-      });
-    }
-    return publicUser(user);
-  });
+export async function adjustUserXp(userId, delta, { notify = false } = {}) {
+  if (!userId || typeof delta !== "number" || delta === 0) return null;
+  const db = await loadDb();
+  const target = db.users.find((u) => u.id === userId);
+  if (!target) return null;
+  target.xp = Math.max(0, (target.xp || 0) + delta);
+  const updated = await apiPut(target.id, serializeUser(target));
+
+  if (notify) {
+    await notifyUser({
+      userId: target.id,
+      type: delta > 0 ? "xp_bonus" : "xp_adjust",
+      tab: "feed",
+      title:
+        delta > 0
+          ? `+${delta} XP qo'shildi`
+          : `${delta} XP ayirildi`,
+      body: `Jami XP: ${target.xp}`,
+    });
+  }
+
+  emitDbUpdated();
+  return publicUser(parseMockRecord(updated).data);
 }
 
-export function adminDeleteUser(adminId, userId) {
-  const db = loadDb();
-  assertAdmin(db, adminId);
-  if (userId === adminId) throw new Error("O'chirish mumkin emas");
+export async function adminDeleteUser(adminId, userId) {
+  const db = await loadDb();
+  await assertAdmin(db, adminId);
   return deleteUser(userId);
 }
 
-export function adminDeleteSwap(adminId, swapId) {
-  assertAdmin(loadDb(), adminId);
+export async function adminDeleteSwap(adminId, swapId) {
+  const db = await loadDb();
+  await assertAdmin(db, adminId);
   return deleteSwap(swapId);
 }
 
-// ---------- Convenience for the app shell ----------
+// ---------- Combined initial load ----------
 
-export function loadInitialData() {
+export async function loadInitialData() {
+  const db = await loadDb();
+  const uidValue = getSessionUserId();
+  const sessionUser = uidValue
+    ? db.users.find((u) => u.id === uidValue)
+    : null;
+  const activeUser =
+    sessionUser && !sessionUser.isBanned && !sessionUser.banned
+      ? publicUser(sessionUser)
+      : null;
+
   return {
-    users: listUsers(),
-    swaps: listSwaps(),
-    currentUser: getSessionUser(),
+    users: db.users.filter((u) => !u.isBanned).map(publicUser),
+    swaps: db.swaps
+      .slice()
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map(publicSwap),
+    currentUser: activeUser,
   };
 }
-
-const clientDb = {
-  DB_KEY,
-  SESSION_KEY,
-  loadDb,
-  saveDb,
-  resetClientDb,
-  ensureClientDb,
-  publicUser,
-  publicSwap,
-  publicMessage,
-  getSessionUser,
-  getSessionUserId,
-  setSessionUserId,
-  setSession,
-  clearSession,
-  logout,
-  listUsers,
-  getUsers,
-  getUserById,
-  createUser,
-  updateUser,
-  deleteUser,
-  login,
-  register,
-  googleLogin,
-  listNotifications,
-  getNotifications,
-  getUnreadNotificationCount,
-  markNotificationRead,
-  markAllNotificationsRead,
-  deleteNotification,
-  clearNotifications,
-  notifyUser,
-  adjustUserXp,
-  listSwaps,
-  getSwaps,
-  createSwap,
-  updateSwap,
-  updateSwapStatus,
-  deleteSwap,
-  listMessages,
-  getMessages,
-  createMessage,
-  deleteMessage,
-  getAdminData,
-  adminUserAction,
-  adminDeleteUser,
-  adminDeleteSwap,
-  loadInitialData,
-};
-
-export default clientDb;

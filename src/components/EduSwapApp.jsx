@@ -126,7 +126,7 @@ export default function EduSwapApp() {
   }, []);
 
   const refreshNotifications = useCallback(
-    (userId) => {
+    async (userId) => {
       if (!userId) {
         setNotifications([]);
         setUnreadCount(0);
@@ -134,41 +134,55 @@ export default function EduSwapApp() {
         notificationsInitializedRef.current = false;
         return;
       }
-      const list = getNotifications(userId);
-      const count = getUnreadNotificationCount(userId);
-      setNotifications(list);
-      setUnreadCount(count);
-      if (
-        notificationsInitializedRef.current &&
-        count > unreadRef.current
-      ) {
-        showToast(t.notifications.newToast, "cyan");
+      try {
+        const list = await getNotifications(userId);
+        const count = list.filter((n) => !n.read).length;
+        setNotifications(list);
+        setUnreadCount(count);
+        if (
+          notificationsInitializedRef.current &&
+          count > unreadRef.current
+        ) {
+          showToast(t.notifications.newToast, "cyan");
+        }
+        notificationsInitializedRef.current = true;
+        unreadRef.current = count;
+      } catch (err) {
+        console.error("Notifications load error:", err);
       }
-      notificationsInitializedRef.current = true;
-      unreadRef.current = count;
     },
     [showToast, t.notifications.newToast]
   );
 
   // Hydration-safe initial load: state starts empty (matching SSR output),
-  // then useEffect reads the localStorage store and flips loading off.
+  // then useEffect fetches fresh data from MockAPI and flips loading off.
   useEffect(() => {
-    try {
-      const { users: storedUsers, swaps: storedSwaps, currentUser: sessionUser } =
-        loadInitialData();
-      setUsers(storedUsers);
-      setSwaps(storedSwaps);
-      if (sessionUser) {
-        setCurrentUserId(sessionUser.id);
-        if (sessionUser.needsOnboarding) {
-          setOnboardingUser(sessionUser);
+    let cancelled = false;
+    (async () => {
+      try {
+        const {
+          users: storedUsers,
+          swaps: storedSwaps,
+          currentUser: sessionUser,
+        } = await loadInitialData();
+        if (cancelled) return;
+        setUsers(storedUsers);
+        setSwaps(storedSwaps);
+        if (sessionUser) {
+          setCurrentUserId(sessionUser.id);
+          if (sessionUser.needsOnboarding) {
+            setOnboardingUser(sessionUser);
+          }
         }
+      } catch (err) {
+        console.error("MockAPI data load error:", err);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    } catch (err) {
-      console.error("Local data load error:", err);
-    } finally {
-      setLoading(false);
-    }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const currentUser = useMemo(
@@ -184,10 +198,8 @@ export default function EduSwapApp() {
   useEffect(() => {
     const onUpdate = () => refreshNotifications(currentUserId);
     window.addEventListener("eduswap-db-updated", onUpdate);
-    window.addEventListener("storage", onUpdate);
     return () => {
       window.removeEventListener("eduswap-db-updated", onUpdate);
-      window.removeEventListener("storage", onUpdate);
     };
   }, [currentUserId, refreshNotifications]);
 
@@ -262,13 +274,13 @@ export default function EduSwapApp() {
     [currentUser, showToast, t.toasts.authRequired]
   );
 
-  const handleAuthSuccess = (user, mode) => {
-    // AuthModal already persisted the user + session via clientDb; refresh
-    // the user list from the store so brand-new accounts show up immediately.
+  const handleAuthSuccess = async (user, mode) => {
     try {
       setSessionUserId(user.id);
-      setUsers(listUsers());
-    } catch {
+      const freshUsers = await listUsers();
+      setUsers(freshUsers);
+    } catch (err) {
+      console.error("Refresh users after auth error:", err);
       setUsers((prev) => {
         const exists = prev.some((u) => u.id === user.id);
         return exists ? prev.map((u) => (u.id === user.id ? user : u)) : [...prev, user];
@@ -298,11 +310,11 @@ export default function EduSwapApp() {
     showToast(t.toasts.logoutSuccess, "cyan");
   };
 
-  const handleNotificationOpen = (notification) => {
+  const handleNotificationOpen = async (notification) => {
     try {
-      markNotificationRead(notification.id);
-    } catch {
-      // ignore
+      await markNotificationRead(notification.id);
+    } catch (err) {
+      console.error("Mark notification read error:", err);
     }
     refreshNotifications(currentUser?.id);
     if (["feed", "swaps", "leaderboard"].includes(notification.tab)) {
@@ -310,22 +322,22 @@ export default function EduSwapApp() {
     }
   };
 
-  const handleMarkAllNotifications = () => {
+  const handleMarkAllNotifications = async () => {
     if (!currentUser?.id) return;
     try {
-      markAllNotificationsRead(currentUser.id);
-    } catch {
-      // ignore
+      await markAllNotificationsRead(currentUser.id);
+    } catch (err) {
+      console.error("Mark all notifications read error:", err);
     }
     refreshNotifications(currentUser.id);
   };
 
-  const handleClearNotifications = () => {
+  const handleClearNotifications = async () => {
     if (!currentUser?.id) return;
     try {
-      clearNotifications(currentUser.id);
-    } catch {
-      // ignore
+      await clearNotifications(currentUser.id);
+    } catch (err) {
+      console.error("Clear notifications error:", err);
     }
     refreshNotifications(currentUser.id);
   };

@@ -54,9 +54,9 @@ export default function AdminPage() {
     }, 3000);
   }, []);
 
-  const fetchAdminData = useCallback((adminId) => {
+  const fetchAdminData = useCallback(async (adminId) => {
     try {
-      const data = getAdminData(adminId);
+      const data = await getAdminData(adminId);
       setStats(data.stats);
       setUsers(data.users || []);
       setSwaps(data.swaps || []);
@@ -65,36 +65,41 @@ export default function AdminPage() {
     }
   }, []);
 
-  // Everything runs on the client: read the session + data from localStorage
-  // after mount so SSR/CSR markup stays identical (no hydration mismatch).
   useEffect(() => {
-    try {
-      const sessionUser = getSessionUser();
-      if (!sessionUser || sessionUser.role !== "admin") {
+    let cancelled = false;
+    (async () => {
+      try {
+        const sessionUser = await getSessionUser();
+        if (cancelled) return;
+        if (!sessionUser || sessionUser.role !== "admin") {
+          router.replace("/");
+          return;
+        }
+        setCurrentUser(sessionUser);
+        await fetchAdminData(sessionUser.id);
+      } catch (err) {
+        console.error("Admin session error:", err);
         router.replace("/");
-        return;
+      } finally {
+        if (!cancelled) setCheckingAuth(false);
       }
-      setCurrentUser(sessionUser);
-      fetchAdminData(sessionUser.id);
-    } catch (err) {
-      console.error("Admin session error:", err);
-      router.replace("/");
-    } finally {
-      setCheckingAuth(false);
-    }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [fetchAdminData, router]);
 
   const handleUserAction = async (targetUserId, action, extra = {}) => {
     if (!currentUser) return;
     setBusyId(targetUserId);
     try {
-      adminUserAction({
+      await adminUserAction({
         adminId: currentUser.id,
         targetUserId,
         action,
         ...extra,
       });
-      fetchAdminData(currentUser.id);
+      await fetchAdminData(currentUser.id);
       showToast(t.toasts.adminUpdated);
     } catch (err) {
       console.error("Admin user action error:", err);
@@ -107,8 +112,8 @@ export default function AdminPage() {
     if (!currentUser) return;
     setBusyId(userId);
     try {
-      adminDeleteUser(currentUser.id, userId);
-      fetchAdminData(currentUser.id);
+      await adminDeleteUser(currentUser.id, userId);
+      await fetchAdminData(currentUser.id);
       showToast(t.toasts.adminDeleted);
     } catch (err) {
       console.error("Admin delete user error:", err);
@@ -121,8 +126,8 @@ export default function AdminPage() {
     if (!currentUser) return;
     setBusyId(swapId);
     try {
-      adminDeleteSwap(currentUser.id, swapId);
-      fetchAdminData(currentUser.id);
+      await adminDeleteSwap(currentUser.id, swapId);
+      await fetchAdminData(currentUser.id);
       showToast(t.toasts.adminDeleted);
     } catch (err) {
       console.error("Admin delete swap error:", err);

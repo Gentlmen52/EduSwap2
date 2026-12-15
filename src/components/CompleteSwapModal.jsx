@@ -27,7 +27,7 @@ export default function CompleteSwapModal({
     setLoading(true);
     setError("");
     try {
-      const data = updateSwap(swap.id, {
+      const data = await updateSwap(swap.id, {
         status: "completed",
         rating,
         review,
