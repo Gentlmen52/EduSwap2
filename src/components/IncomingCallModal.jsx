@@ -2,58 +2,40 @@
 
 import { useEffect, useRef } from "react";
 import { Phone, PhoneOff, Video, BookOpen, Timer } from "lucide-react";
-import { AVATAR_COLORS, getInitials, translateSubject } from "@/lib/constants";
+import { translateSubject } from "@/lib/constants";
 import { useLanguage } from "@/context/LanguageContext";
+import { createRingtone } from "@/lib/ringtone";
+import UserAvatar from "@/components/UserAvatar";
 
 export default function IncomingCallModal({ call, onAccept, onReject }) {
   const { lang, t } = useLanguage();
-  const audioRef = useRef(null);
+  const ringtoneRef = useRef(null);
+  const callId = call?.id || null;
 
-  // Two-tone ringtone generated with Web Audio (no audio asset needed).
+  // Ringtone generated with Web Audio (no audio asset needed). It stops
+  // immediately on accept/reject and whenever the modal unmounts.
   useEffect(() => {
-    if (!call || typeof window === "undefined") return;
-    let interval = null;
-    let ctx = null;
-    try {
-      const AudioCtor = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtor) {
-        ctx = new AudioCtor();
-        audioRef.current = ctx;
-        const beep = () => {
-          if (!ctx || ctx.state === "closed") return;
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(880, ctx.currentTime);
-          osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.18);
-          gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.03);
-          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.55);
-          osc.connect(gain).connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.6);
-        };
-        ctx.resume?.().catch(() => {});
-        beep();
-        interval = setInterval(beep, 1800);
-      }
-    } catch {
-      // Audio is optional; the visual alert still works.
-    }
+    if (!callId) return undefined;
+    const ringtone = createRingtone();
+    ringtoneRef.current = ringtone;
+    ringtone.start();
     return () => {
-      if (interval) clearInterval(interval);
-      try {
-        audioRef.current?.close?.();
-      } catch {
-        // ignore
-      }
-      audioRef.current = null;
+      ringtone.stop();
+      if (ringtoneRef.current === ringtone) ringtoneRef.current = null;
     };
-  }, [call]);
+  }, [callId]);
+
+  const stopRingtone = () => {
+    try {
+      ringtoneRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    ringtoneRef.current = null;
+  };
 
   if (!call) return null;
 
-  const grad = AVATAR_COLORS.emerald;
   const name = call.callerName || t.call.participant;
 
   return (
@@ -67,14 +49,13 @@ export default function IncomingCallModal({ call, onAccept, onReject }) {
           <div className="relative mx-auto mb-4 flex h-24 w-24 items-center justify-center">
             <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500/20" />
             <span className="absolute inset-2 animate-pulse rounded-full bg-emerald-500/15" />
-            <div
-              className={`relative flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br ${grad} text-2xl font-extrabold text-white shadow-xl shadow-emerald-500/30`}
-            >
-              {getInitials(
-                (call.callerName || "").split(" ")[0],
-                (call.callerName || "").split(" ")[1] || ""
-              )}
-            </div>
+            <UserAvatar
+              firstName={(call.callerName || "").split(" ")[0]}
+              lastName={(call.callerName || "").split(" ").slice(1).join(" ")}
+              src={call.callerAvatar}
+              alt={name}
+              className="relative h-20 w-20 rounded-3xl text-2xl font-extrabold shadow-xl shadow-emerald-500/30"
+            />
           </div>
 
           <div className="relative">
@@ -107,7 +88,10 @@ export default function IncomingCallModal({ call, onAccept, onReject }) {
         <div className="grid grid-cols-2 gap-3 border-t border-slate-200 p-5 dark:border-white/10">
           <button
             type="button"
-            onClick={() => onReject?.(call)}
+            onClick={() => {
+              stopRingtone();
+              onReject?.(call);
+            }}
             className="inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-300"
           >
             <PhoneOff className="h-4 w-4" />
@@ -115,7 +99,10 @@ export default function IncomingCallModal({ call, onAccept, onReject }) {
           </button>
           <button
             type="button"
-            onClick={() => onAccept?.(call)}
+            onClick={() => {
+              stopRingtone();
+              onAccept?.(call);
+            }}
             className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-500/25 transition hover:brightness-110"
           >
             <Phone className="h-4 w-4" />

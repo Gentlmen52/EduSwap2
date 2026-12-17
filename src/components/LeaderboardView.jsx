@@ -1,7 +1,8 @@
 "use client";
 
 import { Crown, Trophy, Medal, Star } from "lucide-react";
-import { AVATAR_COLORS, getInitials, getRankInfo } from "@/lib/constants";
+import { getRankInfo } from "@/lib/constants";
+import UserAvatar from "@/components/UserAvatar";
 import { useLanguage } from "@/context/LanguageContext";
 
 const RANK_TIERS_STYLE = [
@@ -43,7 +44,6 @@ export default function LeaderboardView({ users = [], currentUser }) {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {sorted.slice(0, 3).map((u, idx) => {
           const rank = getRankInfo(u.xp, lang);
-          const grad = AVATAR_COLORS[u.avatarColor] || AVATAR_COLORS.emerald;
           const isMe = currentUser?.id === u.id;
 
           const podiumStyles = [
@@ -87,11 +87,10 @@ export default function LeaderboardView({ users = [], currentUser }) {
               </div>
 
               <div className="mt-4 flex items-center gap-3">
-                <div
-                  className={`flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br ${grad} text-base font-bold text-white shadow-lg`}
-                >
-                  {getInitials(u.firstName, u.lastName)}
-                </div>
+                <UserAvatar
+                  user={u}
+                  className="h-12 w-12 rounded-xl text-base shadow-lg"
+                />
                 <div>
                   <div className="font-bold text-slate-900 dark:text-white">
                     {u.firstName} {u.lastName}
@@ -143,7 +142,6 @@ export default function LeaderboardView({ users = [], currentUser }) {
             <tbody className="divide-y divide-slate-200/70 dark:divide-white/5">
               {sorted.map((u, idx) => {
                 const rank = getRankInfo(u.xp, lang);
-                const grad = AVATAR_COLORS[u.avatarColor] || AVATAR_COLORS.emerald;
                 const isMe = currentUser?.id === u.id;
                 return (
                   <tr
@@ -157,11 +155,10 @@ export default function LeaderboardView({ users = [], currentUser }) {
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center gap-3">
-                        <div
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${grad} text-xs font-bold text-white`}
-                        >
-                          {getInitials(u.firstName, u.lastName)}
-                        </div>
+                        <UserAvatar
+                          user={u}
+                          className="h-9 w-9 rounded-lg text-xs"
+                        />
                         <div>
                           <div className="font-semibold text-slate-900 dark:text-white">
                             {u.firstName} {u.lastName}{" "}

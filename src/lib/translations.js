@@ -270,6 +270,7 @@ export const translations = {
       rejectBtn: "Rad etish",
       rejected: "Qo'ng'iroq rad etildi",
       cancelled: "Qo'ng'iroq bekor qilindi",
+      hangupTitle: "Qo'ng'iroq yakunlandi",
       roomTitle: "Video dars xonasi",
       connecting: "Ulanmoqda...",
       waiting: "Qo'ng'iroq qabul qilinishini kutyapmiz...",
@@ -278,6 +279,21 @@ export const translations = {
       permissionTitle: "Kamera va mikrofonga ruxsat kerak",
       permissionDesc:
         "Brauzer sozlamalarida kamera va mikrofon ruxsatini yoqing, so'ng qayta urinib ko'ring.",
+      permissionDenied:
+        "Kamera va mikrofonga ruxsat berilmadi. Brauzer manzil qatoridagi ruxsat belgisidan yoqing.",
+      permissionTimeout:
+        "Kamera va mikrofon ruxsati so'rovi javobsiz qoldi. Ruxsat berib, qayta urinib ko'ring.",
+      deviceNotFound:
+        "Kamera yoki mikrofon topilmadi. Qurilma ulanganini tekshiring.",
+      deviceBusy:
+        "Kamera yoki mikrofon boshqa ilovada band. Uni yopib, qayta urinib ko'ring.",
+      mediaUnsupported: "Brauzeringiz kamera va mikrofonni qo'llab-quvvatlamaydi.",
+      cameraUnavailable: "Kamera topilmadi. Faqat ovoz orqali davom etmoqdasiz.",
+      micUnavailable: "Mikrofon topilmadi. Faqat video orqali davom etmoqdasiz.",
+      tapToPlay: "Videoni yoqish uchun bosing",
+      screenShareUnsupported:
+        "Brauzeringiz ekran ulashishni qo'llab-quvvatlamaydi.",
+      screenShareFailed: "Ekran ulashishda xatolik yuz berdi. Qayta urinib ko'ring.",
       retry: "Qayta urinish",
       micOn: "Mikrofonni o'chirish",
       micOff: "Mikrofonni yoqish",
@@ -599,6 +615,7 @@ export const translations = {
       rejectBtn: "Отклонить",
       rejected: "Звонок отклонён",
       cancelled: "Звонок отменён",
+      hangupTitle: "Звонок завершён",
       roomTitle: "Комната видеоурока",
       connecting: "Подключение...",
       waiting: "Ожидаем принятия звонка...",
@@ -607,6 +624,21 @@ export const translations = {
       permissionTitle: "Нужен доступ к камере и микрофону",
       permissionDesc:
         "Разрешите камеру и микрофон в настройках браузера, затем попробуйте снова.",
+      permissionDenied:
+        "Доступ к камере и микрофону запрещён. Разрешите его в настройках сайта в адресной строке браузера.",
+      permissionTimeout:
+        "Запрос доступа к камере и микрофону остался без ответа. Разрешите доступ и попробуйте снова.",
+      deviceNotFound:
+        "Камера или микрофон не найдены. Проверьте подключение устройства.",
+      deviceBusy:
+        "Камера или микрофон заняты другим приложением. Закройте его и попробуйте снова.",
+      mediaUnsupported: "Ваш браузер не поддерживает камеру и микрофон.",
+      cameraUnavailable: "Камера не найдена. Продолжаем только со звуком.",
+      micUnavailable: "Микрофон не найден. Продолжаем только с видео.",
+      tapToPlay: "Нажмите, чтобы включить видео",
+      screenShareUnsupported:
+        "Ваш браузер не поддерживает демонстрацию экрана.",
+      screenShareFailed: "Не удалось показать экран. Попробуйте ещё раз.",
       retry: "Повторить",
       micOn: "Выключить микрофон",
       micOff: "Включить микрофон",

@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { X, Send, MessageCircle, Clock } from "lucide-react";
-import { AVATAR_COLORS, getInitials, translateSubject } from "@/lib/constants";
+import { translateSubject } from "@/lib/constants";
 import { useLanguage } from "@/context/LanguageContext";
 import { listMessages, createMessage } from "@/lib/clientDb";
+import UserAvatar from "@/components/UserAvatar";
 
 export default function MiniChatModal({
   isOpen,
@@ -71,21 +72,17 @@ export default function MiniChatModal({
     }
   };
 
-  const grad = AVATAR_COLORS[otherUser?.avatarColor] || AVATAR_COLORS.cyan;
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md">
       <div className="glass-card animate-modal-in flex h-[540px] max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-white/10">
           <div className="flex items-center gap-3">
-            <div
-              className={`flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br ${grad} text-xs font-bold text-white`}
-            >
-              {otherUser
-                ? getInitials(otherUser.firstName, otherUser.lastName)
-                : "?"}
-            </div>
+            <UserAvatar
+              user={otherUser}
+              color="cyan"
+              className="h-9 w-9 rounded-xl text-xs"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">

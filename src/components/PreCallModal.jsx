@@ -11,7 +11,8 @@ import {
   PhoneCall,
   Loader2,
 } from "lucide-react";
-import { AVATAR_COLORS, SUBJECTS, getInitials, translateSubject } from "@/lib/constants";
+import { SUBJECTS, translateSubject } from "@/lib/constants";
+import UserAvatar from "@/components/UserAvatar";
 import { useLanguage } from "@/context/LanguageContext";
 import { createCallRequest, makeRoomId } from "@/lib/callClient";
 
@@ -62,7 +63,6 @@ export default function PreCallModal({
 
   if (!isOpen || !targetUser || !currentUser) return null;
 
-  const grad = AVATAR_COLORS[targetUser.avatarColor] || AVATAR_COLORS.emerald;
   const targetName =
     `${targetUser.firstName || ""} ${targetUser.lastName || ""}`.trim();
 
@@ -82,8 +82,10 @@ export default function PreCallModal({
         callerId: currentUser.id,
         callerName:
           `${currentUser.firstName || ""} ${currentUser.lastName || ""}`.trim(),
+        callerAvatar: currentUser.avatarUrl || null,
         receiverId: targetUser.id,
         receiverName: targetName,
+        receiverAvatar: targetUser.avatarUrl || null,
         mentorId: mentor?.id || null,
         studentId: student?.id || null,
         subject,
@@ -135,11 +137,10 @@ export default function PreCallModal({
           )}
 
           <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-white/10 dark:bg-zinc-900/60">
-            <div
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${grad} text-sm font-bold text-white`}
-            >
-              {getInitials(targetUser.firstName, targetUser.lastName)}
-            </div>
+            <UserAvatar
+              user={targetUser}
+              className="h-11 w-11 rounded-xl text-sm shadow-sm"
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                 <User className="h-3 w-3" />

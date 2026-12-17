@@ -45,6 +45,20 @@ function prune(store) {
   }
 }
 
+function cleanAvatar(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("data:image/")
+  ) {
+    return trimmed.slice(0, 600000);
+  }
+  return null;
+}
+
 export function createCall(data = {}) {
   const callerId = (data.callerId || "").trim();
   const receiverId = (data.receiverId || "").trim();
@@ -61,8 +75,10 @@ export function createCall(data = {}) {
     roomId: (data.roomId || "").trim() || uid("room"),
     callerId,
     callerName: (data.callerName || "").trim(),
+    callerAvatar: cleanAvatar(data.callerAvatar),
     receiverId,
     receiverName: (data.receiverName || "").trim(),
+    receiverAvatar: cleanAvatar(data.receiverAvatar),
     mentorId: (data.mentorId || "").trim() || null,
     studentId: (data.studentId || "").trim() || null,
     subject: (data.subject || "").trim(),

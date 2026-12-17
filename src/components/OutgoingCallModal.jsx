@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PhoneOff, Video, Loader2, Timer } from "lucide-react";
-import { AVATAR_COLORS, getInitials, translateSubject } from "@/lib/constants";
+import { translateSubject } from "@/lib/constants";
 import { useLanguage } from "@/context/LanguageContext";
 import { fetchCalls, updateCallRequest } from "@/lib/callClient";
+import UserAvatar from "@/components/UserAvatar";
 
 export default function OutgoingCallModal({ call, onCancel, onAccepted, onFailed }) {
   const { lang, t } = useLanguage();
@@ -28,10 +29,10 @@ export default function OutgoingCallModal({ call, onCancel, onAccepted, onFailed
           doneRef.current = true;
           active = false;
           onAccepted?.(latest);
-        } else if (["rejected", "cancelled"].includes(latest.status)) {
+        } else if (["rejected", "cancelled", "completed"].includes(latest.status)) {
           doneRef.current = true;
           active = false;
-          onFailed?.(latest.status);
+          onFailed?.(latest.status === "rejected" ? "rejected" : "cancelled");
         }
       } catch {
         // transient API error - keep polling
@@ -44,6 +45,7 @@ export default function OutgoingCallModal({ call, onCancel, onAccepted, onFailed
       if (active && !doneRef.current) {
         doneRef.current = true;
         active = false;
+        updateCallRequest({ id: call.id, status: "cancelled" }).catch(() => {});
         onFailed?.("timeout");
       }
     }, 90000);
@@ -58,7 +60,6 @@ export default function OutgoingCallModal({ call, onCancel, onAccepted, onFailed
   if (!call) return null;
 
   const name = call.receiverName || t.call.participant;
-  const grad = AVATAR_COLORS.cyan;
 
   const handleCancel = async () => {
     if (cancelling || doneRef.current) return;
@@ -80,14 +81,13 @@ export default function OutgoingCallModal({ call, onCancel, onAccepted, onFailed
           <div className="relative mx-auto mb-5 flex h-24 w-24 items-center justify-center">
             <span className="absolute inset-0 animate-ping rounded-full bg-cyan-500/20" />
             <span className="absolute inset-3 animate-pulse rounded-full bg-cyan-500/15" />
-            <div
-              className={`relative flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br ${grad} text-2xl font-extrabold text-white shadow-xl shadow-cyan-500/30`}
-            >
-              {getInitials(
-                (call.receiverName || "").split(" ")[0],
-                (call.receiverName || "").split(" ")[1] || ""
-              )}
-            </div>
+            <UserAvatar
+              firstName={(call.receiverName || "").split(" ")[0]}
+              lastName={(call.receiverName || "").split(" ").slice(1).join(" ")}
+              src={call.receiverAvatar}
+              alt={name}
+              className="relative h-20 w-20 rounded-3xl text-2xl font-extrabold shadow-xl shadow-cyan-500/30"
+            />
           </div>
 
           <div className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-[11px] font-bold text-cyan-700 dark:text-cyan-300">

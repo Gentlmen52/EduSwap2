@@ -2,9 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { X, Send, Clock, BookOpen, MessageSquare } from "lucide-react";
-import { AVATAR_COLORS, getInitials, translateSubject } from "@/lib/constants";
+import { translateSubject } from "@/lib/constants";
 import { useLanguage } from "@/context/LanguageContext";
 import { createSwap } from "@/lib/clientDb";
+import UserAvatar from "@/components/UserAvatar";
 
 const TIME_SUGGESTIONS_UZ = [
   "Katta tanaffusda, 204-xona",
@@ -52,8 +53,6 @@ export default function SwapRequestModal({
 
   if (!isOpen || !mentor || !currentUser) return null;
 
-  const grad = AVATAR_COLORS[mentor.avatarColor] || AVATAR_COLORS.emerald;
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -81,11 +80,10 @@ export default function SwapRequestModal({
       <div className="glass-card animate-modal-in w-full max-w-lg overflow-hidden rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-white/10">
           <div className="flex items-center gap-3">
-            <div
-              className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${grad} text-sm font-bold text-white`}
-            >
-              {getInitials(mentor.firstName, mentor.lastName)}
-            </div>
+            <UserAvatar
+              user={mentor}
+              className="h-10 w-10 rounded-xl text-sm shadow-sm"
+            />
             <div>
               <h3 className="font-bold text-slate-900 dark:text-white">
                 {mentor.firstName} {mentor.lastName}{t.requestModal.titleSuffix}

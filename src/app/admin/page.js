@@ -22,7 +22,8 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
-import { AVATAR_COLORS, getInitials, translateSubject } from "@/lib/constants";
+import { translateSubject } from "@/lib/constants";
+import UserAvatar from "@/components/UserAvatar";
 import {
   getSessionUser,
   getAdminData,
@@ -353,18 +354,15 @@ export default function AdminPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-200/70 dark:divide-white/5">
                   {filteredUsers.map((u) => {
-                    const grad =
-                      AVATAR_COLORS[u.avatarColor] || AVATAR_COLORS.emerald;
                     const isSelf = u.id === currentUser.id;
                     return (
                       <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.02]">
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-3">
-                            <div
-                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${grad} font-bold text-white`}
-                            >
-                              {getInitials(u.firstName, u.lastName)}
-                            </div>
+                            <UserAvatar
+                              user={u}
+                              className="h-9 w-9 rounded-lg text-xs"
+                            />
                             <div>
                               <div className="font-bold text-slate-900 dark:text-white">
                                 {u.firstName} {u.lastName}

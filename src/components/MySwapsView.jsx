@@ -14,7 +14,8 @@ import {
   LogIn,
   Video,
 } from "lucide-react";
-import { AVATAR_COLORS, getInitials, translateSubject } from "@/lib/constants";
+import { translateSubject } from "@/lib/constants";
+import UserAvatar from "@/components/UserAvatar";
 import { useLanguage } from "@/context/LanguageContext";
 import { updateSwap } from "@/lib/clientDb";
 
@@ -146,8 +147,6 @@ export default function MySwapsView({
               isMentor ? swap.requesterId : swap.mentorId
             );
             const badge = STATUS_BADGE[swap.status] || STATUS_BADGE.pending;
-            const grad =
-              AVATAR_COLORS[otherUser?.avatarColor] || AVATAR_COLORS.emerald;
 
             return (
               <div
@@ -156,13 +155,10 @@ export default function MySwapsView({
               >
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="flex items-start gap-3.5">
-                    <div
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${grad} text-sm font-bold text-white shadow-md`}
-                    >
-                      {otherUser
-                        ? getInitials(otherUser.firstName, otherUser.lastName)
-                        : "?"}
-                    </div>
+                    <UserAvatar
+                      user={otherUser}
+                      className="h-11 w-11 rounded-xl text-sm shadow-md"
+                    />
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span

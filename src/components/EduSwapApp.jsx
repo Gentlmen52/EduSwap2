@@ -30,13 +30,12 @@ import {
 import {
   SUBJECTS,
   GRADES,
-  AVATAR_COLORS,
-  getInitials,
   getRankInfo,
   translateSubject,
 } from "@/lib/constants";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
+import UserAvatar from "./UserAvatar";
 import AuthModal from "./AuthModal";
 import GoogleOnboardingModal from "./GoogleOnboardingModal";
 import ProfileModal from "./ProfileModal";
@@ -672,21 +671,10 @@ export default function EduSwapApp() {
                   aria-label={t.profile.openTooltip}
                   className="group flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-left transition hover:border-emerald-500/40 hover:bg-slate-50 dark:border-white/10 dark:bg-zinc-900/80 dark:hover:bg-zinc-800/80"
                 >
-                  {currentUser.avatarUrl ? (
-                    <img
-                      src={currentUser.avatarUrl}
-                      alt={currentUser.firstName}
-                      className="h-7 w-7 rounded-lg object-cover transition group-hover:scale-105"
-                    />
-                  ) : (
-                    <div
-                      className={`flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br ${
-                        AVATAR_COLORS[currentUser.avatarColor] || AVATAR_COLORS.emerald
-                      } text-[11px] font-bold text-white transition group-hover:scale-105`}
-                    >
-                      {getInitials(currentUser.firstName, currentUser.lastName)}
-                    </div>
-                  )}
+                  <UserAvatar
+                    user={currentUser}
+                    className="h-7 w-7 rounded-lg text-[11px] transition group-hover:scale-105"
+                  />
                   <div className="hidden leading-tight sm:block">
                     <div className="text-xs font-bold text-slate-900 dark:text-white">
                       {currentUser.firstName}
@@ -860,8 +848,6 @@ export default function EduSwapApp() {
               ) : (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {mentorsFeed.map((mentor) => {
-                    const grad =
-                      AVATAR_COLORS[mentor.avatarColor] || AVATAR_COLORS.emerald;
                     const rank = getRankInfo(mentor.xp, lang);
 
                     return (
@@ -892,19 +878,10 @@ export default function EduSwapApp() {
                           {/* Header */}
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3">
-                              {mentor.avatarUrl ? (
-                                <img
-                                  src={mentor.avatarUrl}
-                                  alt={mentor.firstName}
-                                  className="h-12 w-12 shrink-0 rounded-xl object-cover shadow-md"
-                                />
-                              ) : (
-                                <div
-                                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${grad} text-base font-bold text-white shadow-md`}
-                                >
-                                  {getInitials(mentor.firstName, mentor.lastName)}
-                                </div>
-                              )}
+                              <UserAvatar
+                                user={mentor}
+                                className="h-12 w-12 rounded-xl text-base shadow-md"
+                              />
                               <div>
                                 <h3 className="font-bold text-slate-900 dark:text-white">
                                   {mentor.firstName} {mentor.lastName}
