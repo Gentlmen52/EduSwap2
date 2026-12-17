@@ -13,6 +13,7 @@ export default function MiniChatModal({
   swap,
   currentUser,
   otherUser,
+  onMessageSent,
 }) {
   const { lang, t } = useLanguage();
   const [messages, setMessages] = useState([]);
@@ -65,6 +66,7 @@ export default function MiniChatModal({
       const updatedMessages = await listMessages(swap.id);
       setMessages(updatedMessages);
       setText("");
+      onMessageSent?.();
     } catch (err) {
       console.error("Send message error:", err);
     } finally {

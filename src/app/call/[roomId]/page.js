@@ -31,7 +31,7 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 import { translateSubject } from "@/lib/constants";
-import { adjustUserXp, getSessionUser } from "@/lib/clientDb";
+import { adjustUserXp, completeQuest, getSessionUser } from "@/lib/clientDb";
 import {
   fetchCalls,
   fetchCallSignals,
@@ -219,6 +219,8 @@ export default function CallRoomPage() {
   const pendingRenegotiateRef = useRef(false);
   const offerInFlightRef = useRef(false);
   const xpAwardedRef = useRef(false);
+  const questStartedRef = useRef(false);
+  const questPromiseRef = useRef(null);
   const endedRef = useRef(false);
   const callRef = useRef(null);
   const roleRef = useRef("caller");
@@ -291,6 +293,8 @@ export default function CallRoomPage() {
     offerInFlightRef.current = false;
     pendingRenegotiateRef.current = false;
     xpAwardedRef.current = false;
+    questStartedRef.current = false;
+    questPromiseRef.current = null;
     endedRef.current = false;
     setCancelNotice(false);
   }, [roomId]);
@@ -420,6 +424,22 @@ export default function CallRoomPage() {
     };
   }, []);
 
+  // Daily quest 3: being inside an accepted video lesson room. The request is
+  // kept in a ref so the lesson XP below runs strictly after the quest write.
+  const completeCallQuest = useCallback(() => {
+    if (questStartedRef.current) return questPromiseRef.current;
+    const me = sessionRef.current;
+    if (!me?.id) return null;
+    questStartedRef.current = true;
+    try {
+      const promise = completeQuest(me.id, "call_or_help").catch(() => {});
+      questPromiseRef.current = promise;
+      return promise;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const awardLocalXp = useCallback(() => {
     const currentCall = callRef.current;
     const me = sessionRef.current;
@@ -428,15 +448,21 @@ export default function CallRoomPage() {
     const isMentor = currentCall.mentorId
       ? currentCall.mentorId === me.id
       : roleRef.current === "receiver";
-    try {
-      const result = adjustUserXp(me.id, isMentor ? 50 : 15, {
-        notify: false,
-      });
-      if (result?.catch) result.catch(() => {});
-    } catch {
-      // XP update is best-effort
-    }
-  }, []);
+    const grantXp = () => {
+      try {
+        const result = adjustUserXp(me.id, isMentor ? 50 : 15, {
+          notify: false,
+        });
+        if (result?.catch) result.catch(() => {});
+      } catch {
+        // XP update is best-effort
+      }
+    };
+    // Wait for a pending daily-quest write so both updates never race.
+    const pendingQuest = completeCallQuest();
+    if (pendingQuest?.then) pendingQuest.then(grantXp, grantXp);
+    else grantXp();
+  }, [completeCallQuest]);
 
   // Load the call and wait until the receiver accepts. Stops polling as soon
   // as the room reaches a terminal phase.
@@ -471,6 +497,7 @@ export default function CallRoomPage() {
         callRef.current = latest;
 
         if (latest.status === "accepted") {
+          if (latest.mentorId && latest.studentId) completeCallQuest();
           setPhase((current) => (current === "ended" ? current : "active"));
         } else if (["rejected", "cancelled"].includes(latest.status)) {
           if (!endedRef.current) {
@@ -508,6 +535,7 @@ export default function CallRoomPage() {
     callId,
     phase,
     awardLocalXp,
+    completeCallQuest,
     stopMedia,
   ]);
 

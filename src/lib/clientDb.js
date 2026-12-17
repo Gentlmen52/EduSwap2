@@ -4,6 +4,14 @@
 // All data is persisted remotely at MockAPI using the { id, gmail, names, sms } schema.
 // No localStorage is used for application data.
 
+import {
+  DAILY_QUESTS,
+  FREEZE_COST_XP,
+  applyDailyRollover,
+  getQuestById,
+  normalizeCompletedQuests,
+} from "./streak";
+
 export const MOCKAPI_ENDPOINT =
   "https://6b2137e78adfc6ddf4fc8bed.mockapi.io/api/v1/eduweb";
 
@@ -143,6 +151,11 @@ function serializeUser(user) {
     teachSkills: Array.isArray(user.teachSkills) ? user.teachSkills : [],
     learnSkills: Array.isArray(user.learnSkills) ? user.learnSkills : [],
     xp: typeof user.xp === "number" ? user.xp : 100,
+    streak: Math.max(0, Math.floor(Number(user.streak) || 0)),
+    lastActiveDate:
+      typeof user.lastActiveDate === "string" ? user.lastActiveDate : "",
+    streakFreeze: Math.max(0, Math.floor(Number(user.streakFreeze) || 0)),
+    completedQuests: normalizeCompletedQuests(user.completedQuests),
     rating: typeof user.rating === "number" ? user.rating : 5.0,
     ratingCount: typeof user.ratingCount === "number" ? user.ratingCount : 0,
     lessonsGiven: typeof user.lessonsGiven === "number" ? user.lessonsGiven : 0,
@@ -314,6 +327,13 @@ function parseMockRecord(row) {
         teachSkills: Array.isArray(parsed.teachSkills) ? parsed.teachSkills : [],
         learnSkills: Array.isArray(parsed.learnSkills) ? parsed.learnSkills : [],
         xp: typeof parsed.xp === "number" ? parsed.xp : 100,
+        streak: Math.max(0, Math.floor(Number(parsed.streak) || 0)),
+        lastActiveDate:
+          typeof parsed.lastActiveDate === "string"
+            ? parsed.lastActiveDate
+            : "",
+        streakFreeze: Math.max(0, Math.floor(Number(parsed.streakFreeze) || 0)),
+        completedQuests: normalizeCompletedQuests(parsed.completedQuests),
         rating: typeof parsed.rating === "number" ? parsed.rating : 5.0,
         ratingCount: typeof parsed.ratingCount === "number" ? parsed.ratingCount : 0,
         lessonsGiven:
@@ -350,6 +370,10 @@ function parseMockRecord(row) {
       teachSkills: ["Matematika"],
       learnSkills: ["Ingliz tili"],
       xp: 100,
+      streak: 0,
+      lastActiveDate: "",
+      streakFreeze: 0,
+      completedQuests: { date: "", ids: [] },
       rating: 5.0,
       ratingCount: 0,
       lessonsGiven: 0,
@@ -1330,6 +1354,110 @@ export async function adminDeleteSwap(adminId, swapId) {
   await assertAdmin(db, adminId);
   return deleteSwap(swapId);
 }
+
+// ---------- Focus Streak + Daily Quests ----------
+// Progress mutations run through a small promise queue so two quests that
+// complete at almost the same moment never overwrite each other's XP.
+
+let progressQueue = Promise.resolve();
+
+function enqueueProgress(task) {
+  const run = progressQueue.then(task, task);
+  progressQueue = run.catch(() => {});
+  return run;
+}
+
+async function persistUserRecord(user) {
+  const updated = await apiPut(user.id, serializeUser(user));
+  emitDbUpdated();
+  return publicUser(parseMockRecord(updated).data);
+}
+
+// Called when a signed-in user opens the app: rolls the day over, advances the
+// streak, resets daily quests when the date changed and persists the result.
+export async function syncUserProgress(userId) {
+  if (!userId) return null;
+  return enqueueProgress(async () => {
+    const db = await loadDb();
+    const user = db.users.find((u) => u.id === userId);
+    if (!user) return null;
+    const rollover = applyDailyRollover(user);
+    if (!rollover.changed) {
+      return { user: publicUser(user), ...rollover };
+    }
+    const updatedUser = await persistUserRecord(user);
+    return { user: updatedUser, ...rollover };
+  });
+}
+
+// Marks a daily quest as completed (once per calendar day) and awards its XP.
+export async function completeQuest(userId, questId) {
+  const quest = getQuestById(questId);
+  if (!userId || !quest) return { completed: false, user: null, quest: null };
+  return enqueueProgress(async () => {
+    const db = await loadDb();
+    const user = db.users.find((u) => u.id === userId);
+    if (!user) return { completed: false, user: null, quest: null };
+
+    // Roll the day over first so yesterday's completions never block today's.
+    const rollover = applyDailyRollover(user);
+    const completed = normalizeCompletedQuests(user.completedQuests);
+    if (completed.ids.includes(questId)) {
+      const updatedUser = rollover.changed
+        ? await persistUserRecord(user)
+        : publicUser(user);
+      return {
+        completed: false,
+        alreadyDone: true,
+        user: updatedUser,
+        quest: { id: quest.id, xp: quest.xp },
+        rollover,
+      };
+    }
+
+    user.completedQuests = {
+      date: completed.date,
+      ids: [...completed.ids, questId],
+    };
+    user.xp = Math.max(0, Math.floor(Number(user.xp) || 0)) + quest.xp;
+
+    const updatedUser = await persistUserRecord(user);
+    return {
+      completed: true,
+      alreadyDone: false,
+      user: updatedUser,
+      quest: { id: quest.id, xp: quest.xp },
+      rollover,
+    };
+  });
+}
+
+// Buys one day of Streak Freeze for FREEZE_COST_XP (100 XP).
+export async function purchaseStreakFreeze(userId) {
+  if (!userId) throw new Error("USER_NOT_FOUND");
+  return enqueueProgress(async () => {
+    const db = await loadDb();
+    const user = db.users.find((u) => u.id === userId);
+    if (!user) throw new Error("USER_NOT_FOUND");
+
+    const rollover = applyDailyRollover(user);
+    const xp = Math.max(0, Math.floor(Number(user.xp) || 0));
+    if (xp < FREEZE_COST_XP) {
+      if (rollover.changed) await persistUserRecord(user);
+      throw new Error("INSUFFICIENT_XP");
+    }
+
+    user.xp = xp - FREEZE_COST_XP;
+    user.streakFreeze =
+      Math.max(0, Math.floor(Number(user.streakFreeze) || 0)) + 1;
+
+    const updatedUser = await persistUserRecord(user);
+    return { user: updatedUser, rollover };
+  });
+}
+
+// Daily quest definitions are shared with the UI from one place.
+export { DAILY_QUESTS, FREEZE_COST_XP };
 
 // ---------- Combined initial load ----------
 

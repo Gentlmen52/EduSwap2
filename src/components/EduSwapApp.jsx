@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   X,
   Video,
+  Zap,
 } from "lucide-react";
 import {
   SUBJECTS,
@@ -47,12 +48,15 @@ import MySwapsView from "./MySwapsView";
 import LeaderboardView from "./LeaderboardView";
 import StatsPanel from "./StatsPanel";
 import NotificationsBell from "./NotificationsBell";
+import StreakWidget from "./StreakWidget";
+import DailyQuestsModal from "./DailyQuestsModal";
 import PreCallModal from "./PreCallModal";
 import IncomingCallModal from "./IncomingCallModal";
 import OutgoingCallModal from "./OutgoingCallModal";
 import {
   loadInitialData,
   listUsers,
+  getUserById,
   setSessionUserId,
   clearSession,
   getNotifications,
@@ -61,7 +65,16 @@ import {
   markAllNotificationsRead,
   clearNotifications,
   notifyUser,
+  completeQuest,
+  purchaseStreakFreeze,
+  syncUserProgress,
 } from "@/lib/clientDb";
+import {
+  DAILY_QUESTS,
+  FREEZE_COST_XP,
+  getDateKey,
+  getQuestState,
+} from "@/lib/streak";
 import { fetchCalls, updateCallRequest } from "@/lib/callClient";
 
 export default function EduSwapApp() {
@@ -109,19 +122,59 @@ export default function EduSwapApp() {
   const [incomingCall, setIncomingCall] = useState(null);
   const [outgoingCall, setOutgoingCall] = useState(null);
 
+  // Focus Streak + Daily Quests
+  const [streakOpen, setStreakOpen] = useState(false);
+  const [celebration, setCelebration] = useState(null);
+
   const seenIncomingRef = useRef(new Set());
   const notificationsInitializedRef = useRef(false);
   const unreadRef = useRef(0);
+  const celebrationTimerRef = useRef(null);
+  const questGuardRef = useRef(new Set());
+  const pendingQuestsRef = useRef(new Set());
+  const currentUserIdRef = useRef(null);
+  const usersRef = useRef([]);
+  const streakTRef = useRef(t.streak);
 
   // Floating Toast
   const [toast, setToast] = useState(null);
 
-  const showToast = useCallback((message, type = "emerald") => {
-    const id = Date.now();
-    setToast({ message, type, id });
+  const showToast = useCallback((message, type = "emerald", meta = null) => {
+    const id = Date.now() + Math.random();
+    setToast({ message, type, id, ...(meta || {}) });
+    const duration = meta?.xp ? 4200 : 3400;
     setTimeout(() => {
       setToast((prev) => (prev?.id === id ? null : prev));
-    }, 3400);
+    }, duration);
+  }, []);
+
+  useEffect(() => {
+    streakTRef.current = t.streak;
+  }, [t.streak]);
+
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+  }, [currentUserId]);
+
+  useEffect(() => {
+    usersRef.current = users;
+  }, [users]);
+
+  useEffect(
+    () => () => {
+      if (celebrationTimerRef.current) {
+        clearTimeout(celebrationTimerRef.current);
+        celebrationTimerRef.current = null;
+      }
+    },
+    []
+  );
+
+  const applyUserUpdate = useCallback((updatedUser) => {
+    if (!updatedUser?.id) return;
+    setUsers((prev) =>
+      prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+    );
   }, []);
 
   const refreshNotifications = useCallback(
@@ -201,6 +254,202 @@ export default function EduSwapApp() {
       window.removeEventListener("eduswap-db-updated", onUpdate);
     };
   }, [currentUserId, refreshNotifications]);
+
+  // Focus Streak: on sign-in (or page load) roll the day over and persist it.
+  useEffect(() => {
+    if (!currentUserId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const result = await syncUserProgress(currentUserId);
+        if (cancelled) return;
+        // If a quest is in flight, its own result already contains the
+        // rolled-over state, so avoid overwriting the optimistic UI.
+        if (result?.user && result.changed && pendingQuestsRef.current.size === 0) {
+          applyUserUpdate(result.user);
+        }
+        if (result?.freezeSaved) {
+          showToast(streakTRef.current.freezeUsedToast, "cyan");
+        }
+      } catch (err) {
+        console.error("Streak sync error:", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId, applyUserUpdate, showToast]);
+
+  // Keep the current user's XP / streak in sync with other tabs and pages
+  // (call room, admin panel, etc.) when the DB changes elsewhere.
+  useEffect(() => {
+    if (!currentUserId) return undefined;
+    let cancelled = false;
+    let timer = null;
+    const onUpdate = () => {
+      if (pendingQuestsRef.current.size > 0) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (pendingQuestsRef.current.size > 0) return;
+        try {
+          const fresh = await getUserById(currentUserId);
+          if (!cancelled && fresh) {
+            setUsers((prev) =>
+              prev.map((u) => (u.id === fresh.id ? fresh : u))
+            );
+          }
+        } catch {
+          // best-effort sync
+        }
+      }, 450);
+    };
+    window.addEventListener("eduswap-db-updated", onUpdate);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("eduswap-db-updated", onUpdate);
+    };
+  }, [currentUserId]);
+
+  // Marks a daily quest as done: optimistically updates the UI (progress bar,
+  // XP chip, floating "+XP" badge, success toast), then persists via MockAPI.
+  const completeDailyQuest = useCallback(
+    async (questId) => {
+      const userId = currentUserIdRef.current;
+      if (!userId) return;
+      const quest = DAILY_QUESTS.find((q) => q.id === questId);
+      if (!quest) return;
+
+      const today = getDateKey();
+      const guardKey = `${userId}:${questId}:${today}`;
+      if (questGuardRef.current.has(guardKey)) return;
+
+      const localUser = usersRef.current.find((u) => u.id === userId);
+      if (localUser && getQuestState(localUser, today).ids.includes(questId)) {
+        questGuardRef.current.add(guardKey);
+        return;
+      }
+
+      questGuardRef.current.add(guardKey);
+      pendingQuestsRef.current.add(guardKey);
+
+      setUsers((prev) =>
+        prev.map((u) => {
+          if (u.id !== userId) return u;
+          const state = getQuestState(u, today);
+          if (state.ids.includes(questId)) return u;
+          return {
+            ...u,
+            xp: Math.max(0, Number(u.xp) || 0) + quest.xp,
+            completedQuests: { date: today, ids: [...state.ids, questId] },
+          };
+        })
+      );
+
+      const celebrationId = `${questId}-${Date.now()}`;
+      setCelebration({ id: celebrationId, questId, xp: quest.xp });
+      if (celebrationTimerRef.current) {
+        clearTimeout(celebrationTimerRef.current);
+      }
+      celebrationTimerRef.current = setTimeout(() => {
+        setCelebration(null);
+        celebrationTimerRef.current = null;
+      }, 2300);
+
+      const copy = streakTRef.current.quests?.[questId] || {};
+      showToast(streakTRef.current.questDoneTitle, "cyan", {
+        xp: quest.xp,
+        subtitle: copy.title || "",
+      });
+
+      try {
+        const result = await completeQuest(userId, questId);
+        if (result?.user) {
+          setUsers((prev) =>
+            prev.map((u) => (u.id === result.user.id ? result.user : u))
+          );
+        }
+        if (!result?.completed && !result?.alreadyDone) {
+          throw new Error("QUEST_NOT_RECORDED");
+        }
+      } catch (err) {
+        console.error("Quest complete error:", err);
+        questGuardRef.current.delete(guardKey);
+        // Roll back the optimistic state from the source of truth.
+        try {
+          const fresh = await getUserById(userId);
+          if (fresh) {
+            setUsers((prev) =>
+              prev.map((u) => (u.id === fresh.id ? fresh : u))
+            );
+          }
+        } catch {
+          // ignore
+        }
+      } finally {
+        pendingQuestsRef.current.delete(guardKey);
+      }
+    },
+    [showToast]
+  );
+
+  const handleBuyFreeze = useCallback(async () => {
+    const userId = currentUserIdRef.current;
+    if (!userId) return { ok: false };
+    const localUser = usersRef.current.find((u) => u.id === userId);
+    const localXp = Math.max(0, Number(localUser?.xp) || 0);
+    if (localXp < FREEZE_COST_XP) {
+      showToast(
+        streakTRef.current.freezeNotEnough.replace(
+          "{amount}",
+          String(FREEZE_COST_XP - localXp)
+        ),
+        "amber"
+      );
+      return { ok: false };
+    }
+    try {
+      const result = await purchaseStreakFreeze(userId);
+      if (result?.user) {
+        setUsers((prev) =>
+          prev.map((u) => (u.id === result.user.id ? result.user : u))
+        );
+      }
+      showToast(streakTRef.current.freezePurchased, "cyan");
+      return { ok: true };
+    } catch (err) {
+      console.error("Freeze purchase error:", err);
+      try {
+        const fresh = await getUserById(userId);
+        if (fresh) {
+          setUsers((prev) =>
+            prev.map((u) => (u.id === fresh.id ? fresh : u))
+          );
+        }
+      } catch {
+        // ignore
+      }
+      showToast(
+        err?.message === "INSUFFICIENT_XP"
+          ? streakTRef.current.freezeNotEnough.replace(
+              "{amount}",
+              String(Math.max(0, FREEZE_COST_XP - localXp))
+            )
+          : streakTRef.current.freezeError,
+        "amber"
+      );
+      return { ok: false };
+    }
+  }, [showToast]);
+
+  // Quest 1: visiting the site and viewing a listing in the feed.
+  useEffect(() => {
+    if (loading || !currentUser?.id || activeTab !== "feed") return undefined;
+    const timer = setTimeout(() => {
+      completeDailyQuest("view_post");
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [loading, currentUser?.id, activeTab, completeDailyQuest]);
 
   // Poll for incoming calls every 2.5 seconds (ringing calls addressed to me).
   useEffect(() => {
@@ -509,6 +758,7 @@ export default function EduSwapApp() {
     setSwaps((prev) => [newSwap, ...prev]);
     showToast(t.toasts.swapSent);
     setActiveTab("swaps");
+    completeDailyQuest("ask_or_chat");
   };
 
   const handleSwapUpdated = (data) => {
@@ -518,10 +768,12 @@ export default function EduSwapApp() {
       );
       if (data.swap.status === "accepted") {
         showToast(t.toasts.swapAccepted, "cyan");
+        completeDailyQuest("call_or_help");
       } else if (data.swap.status === "rejected") {
         showToast(t.toasts.swapRejected, "amber");
       } else if (data.swap.status === "completed") {
         showToast(t.toasts.swapCompleted);
+        completeDailyQuest("call_or_help");
       }
     }
     if (data.mentor) {
@@ -621,6 +873,15 @@ export default function EduSwapApp() {
                 <Shield className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{t.nav.admin}</span>
               </Link>
+            )}
+
+            {currentUser && (
+              <StreakWidget
+                user={currentUser}
+                onOpen={() => setStreakOpen(true)}
+                celebration={celebration}
+                modalOpen={streakOpen}
+              />
             )}
 
             {currentUser && (
@@ -1082,6 +1343,15 @@ export default function EduSwapApp() {
         swap={chatState.swap}
         currentUser={currentUser}
         otherUser={chatState.otherUser}
+        onMessageSent={() => completeDailyQuest("ask_or_chat")}
+      />
+
+      <DailyQuestsModal
+        isOpen={streakOpen}
+        onClose={() => setStreakOpen(false)}
+        user={currentUser}
+        celebration={celebration}
+        onBuyFreeze={handleBuyFreeze}
       />
 
       <PreCallModal
@@ -1115,21 +1385,54 @@ export default function EduSwapApp() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="animate-modal-in fixed right-5 bottom-5 z-50 flex items-center gap-2.5 rounded-2xl border border-emerald-500/30 bg-white/95 px-4 py-3 text-sm font-semibold text-slate-900 shadow-2xl backdrop-blur-md dark:bg-zinc-900/95 dark:text-white">
-          <CheckCircle2
-            className={`h-4 w-4 shrink-0 ${
-              toast.type === "amber"
-                ? "text-amber-500"
-                : toast.type === "cyan"
-                ? "text-cyan-500"
-                : "text-emerald-500"
-            }`}
-          />
-          <span>{toast.message}</span>
+        <div
+          key={toast.id}
+          role="status"
+          aria-live="polite"
+          className={`animate-modal-in fixed right-5 bottom-5 z-[60] flex max-w-[calc(100vw-2.5rem)] items-center gap-3 overflow-hidden rounded-2xl border bg-white/95 px-4 py-3 text-sm font-semibold text-slate-900 shadow-2xl backdrop-blur-md dark:bg-zinc-900/95 dark:text-white ${
+            toast.xp
+              ? "border-cyan-400/50 shadow-cyan-500/15 dark:border-cyan-400/35"
+              : "border-emerald-500/30"
+          }`}
+        >
+          {toast.xp ? (
+            <>
+              <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-cyan-500 text-white shadow-lg shadow-emerald-500/30">
+                <span className="absolute inset-0 rounded-xl bg-emerald-400/60 blur-md" />
+                <CheckCircle2 className="relative h-5 w-5" />
+              </span>
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="flex items-center gap-1.5 text-[13px] font-extrabold text-slate-900 dark:text-white">
+                  {toast.message}
+                </span>
+                {toast.subtitle && (
+                  <span className="mt-0.5 max-w-[220px] truncate text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                    {toast.subtitle}
+                  </span>
+                )}
+              </span>
+              <span className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-cyan-300/60 bg-gradient-to-r from-cyan-500 to-sky-500 px-2.5 py-1 text-[11px] font-black text-white shadow-md shadow-cyan-500/30">
+                <Zap className="h-3 w-3" fill="currentColor" />+{toast.xp} XP
+              </span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2
+                className={`h-4 w-4 shrink-0 ${
+                  toast.type === "amber"
+                    ? "text-amber-500"
+                    : toast.type === "cyan"
+                    ? "text-cyan-500"
+                    : "text-emerald-500"
+                }`}
+              />
+              <span>{toast.message}</span>
+            </>
+          )}
           <button
             onClick={() => setToast(null)}
             aria-label={t.common.close}
-            className="ml-1 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-white"
+            className="ml-1 shrink-0 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>

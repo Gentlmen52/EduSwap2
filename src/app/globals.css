@@ -131,3 +131,127 @@
   border-color: rgba(16, 185, 129, 0.35);
   box-shadow: 0 12px 32px -12px rgba(16, 185, 129, 0.22);
 }
+
+/* ---------- Focus Streak + Daily Quests animations ---------- */
+
+@keyframes flamePulse {
+  0%,
+  100% {
+    transform: scale(1) rotate(-2deg);
+    filter: drop-shadow(0 0 3px rgba(251, 146, 60, 0.55));
+  }
+  35% {
+    transform: scale(1.14) rotate(2.5deg);
+    filter: drop-shadow(0 0 9px rgba(249, 115, 22, 0.95));
+  }
+  65% {
+    transform: scale(1.05) rotate(-1deg);
+    filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.8));
+  }
+}
+
+@keyframes flameHalo {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes questXpFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.75);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1.08);
+  }
+  35% {
+    transform: translateY(-4px) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-26px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-44px) scale(0.92);
+  }
+}
+
+@keyframes barShine {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes snowPop {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  35% {
+    transform: scale(1.35) rotate(-14deg);
+  }
+  70% {
+    transform: scale(0.92) rotate(8deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes streakBump {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-flame {
+  animation: flamePulse 1.6s ease-in-out infinite;
+  transform-origin: 50% 85%;
+}
+
+.animate-flame-halo {
+  animation: flameHalo 1.6s ease-in-out infinite;
+}
+
+.animate-quest-xp {
+  animation: questXpFloat 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-bar-shine {
+  animation: barShine 1.6s ease-in-out infinite;
+}
+
+.animate-snow-pop {
+  animation: snowPop 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-streak-bump {
+  animation: streakBump 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-flame,
+  .animate-flame-halo,
+  .animate-quest-xp,
+  .animate-bar-shine,
+  .animate-snow-pop,
+  .animate-streak-bump {
+    animation: none;
+  }
+}
